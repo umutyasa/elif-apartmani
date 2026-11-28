@@ -11,7 +11,7 @@
 
 ## İndirme
 
-En son sürüm: https://github.com/muratyasa/elif-apartmani/releases/latest/download/ElifApartmani.apk
+En son sürüm: https://github.com/umutyasa/elif-apartmani/releases/latest/download/ElifApartmani.apk
 
 ## Nasıl derlenir
 

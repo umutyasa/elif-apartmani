@@ -4,7 +4,7 @@
 
 var W = (typeof window !== 'undefined') ? window : {};
 var BR = (typeof window !== 'undefined' && window.Android) ? window.Android : null;
-var APK_URL = 'https://github.com/muratyasa/elif-apartmani/releases/latest/download/ElifApartmani.apk';
+var APK_URL = 'https://github.com/umutyasa/elif-apartmani/releases/latest/download/ElifApartmani.apk';
 
 var AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 var AYK = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
@@ -518,7 +518,7 @@ function vOzet() {
     .filter(function (x) { return x && x.g <= 45; }).sort(function (a, b) { return a.g - b.g; });
   var depYok = daireler().filter(function (d) { return depozitoDurumu(d) === 'alinmadi'; });
   var depBilinmez = DB.daireler.filter(function (d) { return !d.bos && !depozitoDurumu(d); }).length;
-  var h = takvimKarti() + (eksikler.length ? '<section class="card"><div class="card-head">' + baslik('bilgi', 'Eksik bilgi') +
+  var h = komutKarti() + '<div class="gelismis">' + takvimKarti() + '</div>' + (eksikler.length ? '<section class="card"><div class="card-head">' + baslik('bilgi', 'Eksik bilgi') +
     '<button type="button" class="link" data-act="abonelikler">Tamamla</button></div>' +
     '<p class="note warn">' + eksikler.join(', ') + ' girilmemiş.</p></section>' : '') +
     (artislar.length ? '<section class="card">' + baslik('artis', 'Kira artışı yaklaşanlar') + '<div class="list">' + artislar.map(function (x) {
@@ -552,7 +552,8 @@ function vOzet() {
   } else {
   if (geciken.length) {
   h += '<section class="card"><div class="card-head">' + baslik('uyari', 'Ödemesi geciken') +
-    (geciken.length ? '<span class="amt bad">' + TL(geciken.reduce(function (t, x) { return t + x.toplam; }, 0)) + '</span>' : '') + '</div>';
+    (geciken.length ? '<span class="amt bad">' + TL(geciken.reduce(function (t, x) { return t + x.toplam; }, 0)) + '</span>' : '') + '</div>' +
+    '<button type="button" class="btn wa-tam block ht-btn" data-act="hatirlat-sira">' + WA_IKON + 'Sırayla hatırlat</button>';
   {
     h += '<div class="list">';
     geciken.forEach(function (x) {
@@ -599,7 +600,7 @@ function vOzet() {
       '<div class="counts"><span><b>' + kBorclu + '</b> dairenin kömür borcu var</span>' + (kGec ? '<span><b>' + kGec + '</b> gecikti</span>' : '') + '</div></section>';
   }
   h += islerKarti();
-  h += '<button type="button" class="btn ghost block ik-btn" data-act="rapor">' + ikon('grafik') + 'Gelir raporu</button>';
+  h += '<button type="button" class="btn ghost block ik-btn gelismis" data-act="rapor">' + ikon('grafik') + 'Gelir raporu</button>';
   return h;
 }
 
@@ -1163,9 +1164,9 @@ function daireSayfasi(id) {
       h += '<div class="actions">' +
         (!d.bos ? '<button type="button" class="btn ghost" data-act="kiraci-cikis" data-id="' + d.id + '">Kiracı çıktı</button>' : '') +
         (!d.bos ? '<button type="button" class="btn ghost" data-act="artis-ac" data-id="' + d.id + '">Kira artışı</button>' : '') +
-        '<button type="button" class="btn ghost" data-act="toplu-ac" data-id="' + d.id + '">Geçmişi toplu gir</button>' +
-        (!d.bos ? '<button type="button" class="btn ghost" data-act="dokum" data-id="' + d.id + '">Hesap dökümü</button>' : '') +
-        (!d.bos ? '<button type="button" class="btn ghost" data-act="sozlesme" data-id="' + d.id + '">Kira sözleşmesi</button>' : '') + '</div>' +
+        '<button type="button" class="btn ghost gelismis" data-act="toplu-ac" data-id="' + d.id + '">Geçmişi toplu gir</button>' +
+        (!d.bos ? '<button type="button" class="btn ghost gelismis" data-act="dokum" data-id="' + d.id + '">Hesap dökümü</button>' : '') +
+        (!d.bos ? '<button type="button" class="btn ghost gelismis" data-act="sozlesme" data-id="' + d.id + '">Kira sözleşmesi</button>' : '') + '</div>' +
         ((d.kiraArtislari || []).length ? '<section class="card">' + baslik('artis', 'Kira artışları') + '<dl class="kv">' +
           d.kiraArtislari.slice().sort(function (a, b) { return a.ay < b.ay ? 1 : -1; }).map(function (a) {
             return '<dt>' + esc(ayAdi(a.ay)) + '</dt><dd>' + TL(a.eski) + ' → ' + TL(a.yeni) + '</dd>';
@@ -1189,7 +1190,7 @@ function daireSayfasi(id) {
       h += '</section>';
       var dIs = DB.notlar.filter(function (n) { return n.daireId === d.id; }).sort(function (a, b) {
         return (a.durum === 'yapildi') - (b.durum === 'yapildi') || (a.tarih < b.tarih ? 1 : -1); });
-      h += teslimKarti(d);
+      h += '<div class="gelismis">' + teslimKarti(d) + '</div>';
       h += '<section class="card"><div class="card-head">' + baslik('arac', 'Arıza ve işler') +
         '<button type="button" class="link" data-act="is-yeni" data-daire="' + d.id + '">+ Ekle</button></div>' +
         (dIs.length ? dIs.slice(0, 10).map(function (n) { return isSatiri(n, false); }).join('') : '<p class="empty">Kayıtlı arıza yok.</p>') + '</section>';
@@ -2010,6 +2011,7 @@ function baslat() {
   basiliTutKur();
   yaziBoyuUygula();
   temaUygula();
+  sadeUygula();
   yukle();
   silinenleriTemizle();
   ciz();
@@ -2594,6 +2596,7 @@ function ekAyarlarHtml() {
     '<div class="field"><span class="lbl">Tema</span><div class="seg">' + [['acik', 'Açık'], ['koyu', 'Koyu'], ['oto', 'Telefona göre']].map(function (x) {
       return '<button type="button" data-act="tema" data-v="' + x[0] + '" class="' + (temaAl() === x[0] ? 'on' : '') + '">' + x[1] + '</button>';
     }).join('') + '</div></div>' +
+    '<label class="check kutu"><input type="checkbox" data-change="sade"' + (sadeMi() ? ' checked' : '') + '> Sade mod: yalnız daireler, ödeme ve bildirimler</label>' +
     '<label class="check kutu"><input type="checkbox" data-change="petek-yazi"' + (petekYazili() ? ' checked' : '') + '> Petek simgesinin altında “petek” yazsın</label>' +
     '<p class="note">Yalnız bu telefonu etkiler.</p></section>' +
     '<section class="card">' + baslik('artis', 'Kira artışı ve ilan') +
@@ -2720,6 +2723,8 @@ var REHBER = [
     ['Eksik (kısmi) ödeme nasıl girilir?', '“+ Ödeme Gir” ile daireyi ve ayı seçip gelen tutarı yazın. Kalan kısım sarı “Kısmi” olarak görünür ve hatırlatılmaya devam eder.', 'odeme-yeni'],
     ['Kiracıya “ödemeniz alındı” mesajı nasıl gönderilir?', 'Ödemeyi kaydedince altta yeşil “Kiracıya bildir” çıkar; dokununca WhatsApp hazır mesajla açılır. Sonradan göndermek için Geçmiş’te ödemeye dokunun.', ''],
     ['Geçmiş ayları tek tek mi gireceğim?', 'Hayır. Daireye girin → en alttaki “Geçmişi toplu gir” ile seçtiğiniz aylar tek seferde ödendi olarak kaydedilir.', 'sekme:daireler'],
+    ['Hızlı kayıt kutusu nasıl kullanılır?', 'Özet’in en üstündeki kutuya daire numarasıyla yazın: “3 ödedi” o dairenin bekleyen kira ve aidatını, “12 kömür 5000” kömür ödemesini, “7 kira 8000” kira ödemesini kaydeder. Kaydetmeden önce sorar. Klavyenin mikrofonuyla sesle de yazabilirsiniz.', 'sekme:ozet'],
+    ['Gecikenlere toplu hatırlatma nasıl yapılır?', 'Özet’teki “Ödemesi geciken” kartında “Sırayla hatırlat”a dokunun. Her dairenin yanındaki yeşil düğme WhatsApp’ı hazır mesajla açar; gönderip dönünce sıradaki daire öne çıkar. Bugün hatırlatılanların yanında yeşil onay olur, üç telefonda da görünür.', 'sekme:ozet'],
     ['Ödemesi geciken kiracıya nasıl hatırlatırım?', 'Daireye girin → yeşil WhatsApp düğmesi. Ödenmemiş aylar ve tutarlar mesaja kendiliğinden yazılır.', 'sekme:daireler']
   ] },
   { k: 'Daireler ve kiracılar', ik: 'bina', l: [
@@ -2762,6 +2767,7 @@ var REHBER = [
   ] },
   { k: 'Görünüm ve telefon', ik: 'kalem', l: [
     ['Adım adım öğretici var mı?', 'Evet. Üst banttaki kep simgesine dokunun; bir konu seçince ekranda ilgili düğme sarı çerçeveyle gösterilir ve adım adım anlatılır. Hiçbir kayıt değişmez.', 'ogretici'],
+    ['Sade mod nedir?', 'Ayarlar → Görünüm → “Sade mod”. Açıkken Kömür ve Geçmiş sekmeleri, takvim, rapor, teslim kayıtları, hesap dökümü ve sözleşme gizlenir; günlük iş olan kira işaretleme ve ödeme girişi kalır. Yalnız o telefonu etkiler, kayıtlar silinmez.', 'sekme:ayarlar'],
     ['Gece modu nasıl açılır?', 'Ayarlar → Görünüm → Tema: Açık, Koyu ya da Telefona göre (telefon gece moduna geçince uygulama da koyulaşır).', 'sekme:ayarlar'],
     ['Takvim nerede?', 'Özet sayfasının en üstünde, üstte seçili ayın takvimi vardır. Renkli noktalar o gün olanları gösterir: mavi ödeme günü, yeşil ödendi ya da ödeme alındı, kırmızı gecikti, mor kira artışı, turuncu kömür. Güne dokunun, ayrıntısı altta açılır.', 'sekme:ozet'],
     ['Yazıları nasıl büyütürüm?', 'Ayarlar → Görünüm → Normal / Büyük / Çok büyük. Yalnız o telefonu etkiler.', 'sekme:ayarlar'],
@@ -3383,6 +3389,126 @@ Object.assign(EYLEM, {
       hazir: function () { var f = document.getElementById('sz-frame'); if (f) f.srcdoc = html; } });
   }
 });
+
+/* ---------- Sade mod (yalnız bu telefon): az kullanılan kısımlar gizlenir ---------- */
+function sadeMi() { try { return localStorage.getItem('elif-sade') === '1'; } catch (e) { return false; } }
+function sadeUygula() {
+  if (typeof document === 'undefined' || !document.body) return;
+  document.body.classList.toggle('sade', sadeMi());
+  if (sadeMi() && (S.tab === 'komur' || S.tab === 'gecmis')) S.tab = 'ozet';
+}
+DEGISIM['sade'] = function (el) {
+  try { localStorage.setItem('elif-sade', el.checked ? '1' : '0'); } catch (e) { /* yoksay */ }
+  sadeUygula(); ciz();
+  toast(el.checked ? 'Sade mod açıldı' : 'Sade mod kapatıldı');
+};
+
+/* ---------- Gecikenlere sırayla WhatsApp hatırlatması ---------- */
+function gecikenListesi() {
+  return daireler().map(function (d) {
+    var b = kiraBorclari(d);
+    return b.length ? { d: d, b: b, toplam: b.reduce(function (t, x) { return t + x.kalan; }, 0) } : null;
+  }).filter(Boolean).sort(function (a, b) { return daireSirala(a.d, b.d); });
+}
+function hatirlatildiMi(d) { return d.sonHatirlatma && d.sonHatirlatma.tarih === bugun(); }
+function hatirlatSayfasi() {
+  sayfaAc({
+    baslik: function () { return 'Sırayla hatırlat'; },
+    ciz: function () {
+      var l = gecikenListesi(), sira = null;
+      l.forEach(function (x) { if (!sira && waNumara(x.d.telefon) && !hatirlatildiMi(x.d)) sira = x.d.id; });
+      var gonderilen = l.filter(function (x) { return hatirlatildiMi(x.d); }).length;
+      var h = '<section class="card"><div class="gc-toplam"><span><b>' + gonderilen + ' / ' + l.length + '</b><small>bugün hatırlatıldı</small></span></div>' +
+        '<p class="note">Yeşil düğmeye basın, WhatsApp’ta mesajı gönderip uygulamaya dönün; sıradaki daire öne çıkar.</p></section>';
+      if (!l.length) return h + '<p class="empty">Ödemesi geciken daire yok.</p>';
+      h += '<section class="card"><div class="list">' + l.map(function (x) {
+        var d = x.d, tel = waNumara(d.telefon), yapildi = hatirlatildiMi(d);
+        var sag = !tel ? '<span class="muted ht-not">Telefon yok</span>'
+          : yapildi ? '<span class="dy dy-ok" aria-label="Bugün hatırlatıldı">' + ikon('onay') + '</span>'
+          : '<button type="button" class="wa-btn' + (d.id === sira ? ' sira' : '') + '" data-act="hatirlat-gonder" data-id="' + d.id + '" aria-label="WhatsApp ile hatırlat">' + WA_IKON + '</button>';
+        return '<div class="row-wrap' + (d.id === sira ? ' ht-sira' : '') + '"><button type="button" class="row" data-act="daire-ac" data-id="' + d.id + '"><span class="no">' + esc(d.no) + '</span>' +
+          '<span class="row-main"><span class="row-title">' + esc(d.kiraci || 'Kiracı girilmemiş') + '</span>' +
+          '<span class="row-sub">' + TL(x.toplam) + ' · ' + x.b.length + ' ay' + (d.sonHatirlatma && !yapildi ? ' · son hatırlatma ' + esc(tarihAdi(d.sonHatirlatma.tarih, false)) : '') +
+          (yapildi && d.sonHatirlatma.kim ? ' · ' + esc(kisaKim(d.sonHatirlatma.kim)) : '') + '</span></span></button>' + sag + '</div>';
+      }).join('') + '</div></section>';
+      return h;
+    }
+  });
+}
+
+/* ---------- Kısa komutla kayıt: "3 ödedi", "12 kömür 5000", "7 kira 8000" ---------- */
+function komutCoz(metin) {
+  var t = String(metin || '').toLocaleLowerCase('tr').replace(/daire/g, ' ').replace(/[₺]|tl\b/g, ' ').replace(/\s+/g, ' ').trim();
+  var m = /^(\S+)\s*(.*)$/.exec(t); if (!m) return { hata: 'Daire numarasıyla başlayın. Örn. 3 ödedi' };
+  var d = DB.daireler.filter(function (x) { return String(x.no).toLocaleLowerCase('tr') === m[1]; })[0];
+  if (!d) return { hata: 'Daire ' + m[1] + ' bulunamadı' };
+  if (d.bos && !/k[öo]m[üu]r/.test(m[2])) return { hata: 'Daire ' + d.no + ' boş, kiracısı yok' };
+  var geri = m[2], tutarM = /([\d.,]+)\s*$/.exec(geri), tutar = tutarM ? sayi(tutarM[1]) : 0;
+  var kelime = geri.replace(/([\d.,]+)\s*$/, '').trim();
+  var tur = /k[öo]m[üu]r/.test(kelime) ? 'komur' : /aidat/.test(kelime) ? 'aidat' : /kira/.test(kelime) ? 'kira' : '';
+  if (!tur) {
+    if (tutar) return { hata: 'Ne ödendi? Örn. ' + d.no + ' kira ' + tutarM[1] + ' ya da ' + d.no + ' kömür ' + tutarM[1] };
+    var b = kiraBorclari(d), ym = b.length ? b[0].ym : S.ay, k = kiraDurum(d, ym);
+    if (!(k.kalan > 0)) return { hata: 'Daire ' + d.no + ' · ' + ayAdi(ym) + ' zaten ödenmiş' };
+    return { d: d, hizli: true, ym: ym, ozet: ayAdi(ym) + ' kira + aidat', tutar: k.kalan };
+  }
+  if (tur === 'komur') {
+    var sez = komurSezonBul(sezonu(bugun())), kd = komurDurum(d, sez);
+    if (!sez) return { hata: 'Kömür sezonu başlatılmamış' };
+    if (!tutar) tutar = kd ? kd.kalan : 0;
+    if (!(tutar > 0)) return { hata: 'Daire ' + d.no + ' kömür borcu yok' };
+    return { d: d, tur: 'komur', donem: sez.sezon, tutar: tutar, ozet: sez.sezon + ' kömür' };
+  }
+  var b2 = kiraBorclari(d), ym2 = b2.length ? b2[0].ym : S.ay, k2 = kiraDurum(d, ym2);
+  if (!tutar) tutar = tur === 'kira' ? k2.kira.kalan : k2.aidat.kalan;
+  if (!(tutar > 0)) return { hata: 'Daire ' + d.no + ' · ' + ayAdi(ym2) + ' ' + TUR[tur].toLocaleLowerCase('tr') + ' ödenmiş' };
+  return { d: d, tur: tur, donem: ym2, tutar: tutar, ozet: ayAdi(ym2) + ' ' + TUR[tur].toLocaleLowerCase('tr') };
+}
+function komutKarti() {
+  return '<section class="card komut"><div class="komut-satir">' + ikon('kalem', 'komut-ik') +
+    '<input id="komut" type="text" enterkeyhint="send" autocomplete="off" placeholder="Hızlı kayıt: örn. 3 ödedi" aria-label="Hızlı kayıt">' +
+    '<button type="button" class="btn small" data-act="komut-calistir">Kaydet</button></div></section>';
+}
+function komutCalistir() {
+  var el = document.getElementById('komut'), r = komutCoz(el ? el.value : '');
+  if (r.hata) { toast(r.hata); return; }
+  sayfaAc({
+    baslik: function () { return 'Kaydedilsin mi?'; },
+    ciz: function () {
+      return '<section class="card"><div class="dk-bas"><span class="no">' + esc(r.d.no) + '</span><span><b>' + esc(r.d.kiraci || bosAdi(r.d)) + '</b>' +
+        '<small>' + esc(r.ozet) + ' · bugün · Nakit</small></span></div><div class="big">' + TL(r.tutar) + '</div></section>' +
+        '<div class="actions"><button type="button" class="btn ghost" data-act="sheet-geri">Vazgeç</button>' +
+        '<button type="button" class="btn" data-act="onay-evet">Kaydet</button></div>';
+    },
+    onay: function () {
+      sayfaKapat();
+      if (el) el.value = '';
+      if (r.hizli) { EYLEM['hizli-odendi']({ dataset: { id: r.d.id, ym: r.ym } }); return; }
+      var o = { id: yeniId(), kayit: new Date().toISOString(), daireId: r.d.id, tur: r.tur, donem: r.donem, tutar: r.tutar, tarih: bugun(), sekil: 'Nakit', aciklama: '', not: '' };
+      DB.odemeler.push(o); kaydet(); yenile();
+      toast('Daire ' + r.d.no + ' · ' + r.ozet + ' kaydedildi', function () {
+        DB.odemeler = DB.odemeler.filter(function (x) { return x.id !== o.id; }); kaydet(); yenile(); toast('Geri alındı');
+      }, waNumara(r.d.telefon) ? { metin: 'Bildir', fn: function () { makbuzGonder(r.d, [o]); } } : null);
+    }
+  });
+}
+
+Object.assign(EYLEM, {
+  'hatirlat-sira': function () { hatirlatSayfasi(); },
+  'hatirlat-gonder': function (el) {
+    var d = daireBul(el.dataset.id); if (!d) return;
+    d.sonHatirlatma = { tarih: bugun(), kim: kimdir() };
+    kaydet();
+    whatsappAc(d);
+    setTimeout(function () { if (YIGIN.length) sayfaCiz(); }, 400);
+  },
+  'komut-calistir': function () { komutCalistir(); }
+});
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target && e.target.id === 'komut') { e.preventDefault(); komutCalistir(); }
+  });
+}
 
 if (typeof document !== 'undefined' && document.getElementById('main')) document.addEventListener('DOMContentLoaded', baslat);
 if (typeof module !== 'undefined') {

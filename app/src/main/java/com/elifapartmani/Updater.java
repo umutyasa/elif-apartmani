@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets;
 final class Updater {
     private Updater() {}
 
-    static final String RELEASE_API = "https://api.github.com/repos/muratyasa/elif-apartmani/releases/latest";
+    static final String RELEASE_API = "https://api.github.com/repos/umutyasa/elif-apartmani/releases/latest";
     private static final String[] WEB_FILES = {"index.html", "app.js", "app.css", "senk.js"};
 
     private static SharedPreferences sp(Context c) {

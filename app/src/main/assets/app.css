@@ -748,3 +748,17 @@ body.koyu .grafik .g-sutun { fill: #6FA8DC; }
 body.koyu .mini-bar i { background: var(--accent); }
 body.koyu .sheet-head { background: var(--surface); color: var(--ink); border-color: var(--line); }
 body.koyu .sheet { background: var(--bg); }
+
+/* Sade mod */
+body.sade .gelismis { display: none !important; }
+/* Hızlı kayıt */
+.komut { padding: 10px 12px; }
+.komut-satir { display: flex; align-items: center; gap: 8px; }
+.komut-ik { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.komut-satir input { flex: 1; min-width: 0; margin: 0; }
+/* Sırayla hatırlat */
+.btn.ht-btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.btn.ht-btn svg { width: 20px; height: 20px; }
+.ht-sira { background: var(--ok-soft); border-radius: 12px; }
+.wa-btn.sira { box-shadow: 0 0 0 3px color-mix(in srgb, #1FA855 35%, transparent); }
+.ht-not { font-size: 13px; flex: none; padding-right: 4px; }
