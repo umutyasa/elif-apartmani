@@ -525,7 +525,8 @@ function vOzet() {
       return satirSar(x.d, '<button type="button" class="row" data-act="artis-ac" data-id="' + x.d.id + '"><span class="no">' + esc(x.d.no) + '</span>' +
         '<span class="row-main"><span class="row-title">' + esc(x.d.kiraci || 'Kiracı') + '</span><span class="row-sub">' + esc(tarihAdi(x.t, false)) + ' · ' +
         (x.g < 0 ? '<span style="color:var(--bad)">' + kalanGunMetni(x.g) + '</span>' : kalanGunMetni(x.g)) + '</span>' +
-        '<span class="artis-tutar">' + TL(x.d.kira) + (oneriKira(x.d) ? ' <span class="ok-isaret">→</span> <b>' + TL(oneriKira(x.d)) + '</b>' : '') + '</span></span></button>');
+        '<span class="artis-tutar">' + TL(x.d.kira) + (oneriKira(x.d) ? ' <span class="ok-isaret">→</span> <b>' + TL(oneriKira(x.d)) + '</b>' : '') + '</span>' +
+        (artisBildirildiMi(x.d) ? '<span class="row-meta">Kiracıya bildirildi</span>' : '') + '</span></button>' + artisWaDugmesi(x.d));
     }).join('') + '</div></section>' : '') +
     (depYok.length || depBilinmez ? '<section class="card">' + baslik('kilit', 'Depozito') +
       (depYok.length ? '<p class="note warn">' + depYok.length + ' dairenin depozitosu alınmadı.</p><div class="list">' + depYok.map(function (d) {
@@ -1393,7 +1394,8 @@ function artisSayfasi(id) {
         '<div class="field"><label for="ar-yeni">Yeni kira (₺)</label><input id="ar-yeni" inputmode="decimal" value="' + (oneriKira(d) || '') + '"></div></div>' +
         '<div class="field"><label for="ar-ay">Hangi aydan itibaren?</label><input id="ar-ay" type="month" value="' + esc(t.slice(0, 7)) + '"></div>' +
         '<p class="note">Bu aydan önceki aylar eski kira ile hesaplanmaya devam eder.</p>' +
-        '<button type="button" class="btn block" data-act="artis-kaydet" data-id="' + d.id + '">Artışı kaydet</button></div>';
+        '<button type="button" class="btn block" data-act="artis-kaydet" data-id="' + d.id + '">Artışı kaydet</button>' +
+        (waNumara(d.telefon) ? '<button type="button" class="btn wa-tam block ht-btn" data-act="artis-mesaj" data-id="' + d.id + '">' + WA_IKON + 'Kiracıya artışı bildir</button>' : '') + '</div>';
     },
     hazir: function () {
       $('#ar-yuzde').addEventListener('input', function () {
@@ -2734,6 +2736,7 @@ var REHBER = [
     ['Kira sözleşmesi nasıl hazırlanır?', 'Daireye girin → altta “Kira sözleşmesi”. Kiracı, kira, depozito ve aidat bilgileri hazır gelir; kiraya veren adı ve bina adresini bir kez yazın. “PDF olarak kaydet / yazdır” telefonun yazdırma ekranını açar, oradan PDF kaydedin. İmzalamadan önce bir avukata ya da emlakçıya kontrol ettirin.', 'sekme:daireler'],
     ['Kiracı çıkınca ne yapmalıyım?', 'Daireye girin → altta “Kiracı çıktı”. Son ayı seçin; kiracı “Eski kiracılar”a taşınır, ödenmemiş borçları görünmeye devam eder.', 'sekme:daireler'],
     ['Abone numarası, petek sayısı nasıl değiştirilir?', 'Daireye girin → “Düzenle”. Elektrik ve su abone no, petek sayısı, kira ve özel aidat oradadır. Eksikleri toplu görmek için Özet’teki “Eksik bilgi → Tamamla”.', 'abonelikler'],
+    ['Kira artışını kiracıya nasıl bildiririm?', 'Özet’teki “Kira artışı yaklaşanlar” kartında dairenin yanındaki yeşil WhatsApp düğmesine dokunun (ya da kira artışı ekranındaki “Kiracıya artışı bildir”). Tarih, eski ve yeni kira yazılı hazır mesaj açılır; isterseniz değiştirip gönderin. Gönderilenlerin yanında onay çıkar, üç telefonda da görünür.', 'sekme:ozet'],
     ['Kira artışı nasıl yapılır?', 'Özet’teki “Kira artışı yaklaşanlar”dan daireye dokunun ya da daire → “Kira artışı”. Ayarlar’a TÜFE oranını yazarsanız yeni kira hazır gelir. Eski aylar eski kirayla kalır.', 'sekme:ozet'],
     ['Boş daire için ilan nasıl hazırlanır?', 'Boş daireye girin → “Kiralık ilanı hazırla”. Metni düzenleyip WhatsApp’ta paylaşın. İlandaki telefonu Ayarlar → Kira artışı ve ilan’dan yazın.', 'sekme:daireler'],
     ['Kiracının hesap dökümünü nasıl gönderirim?', 'Daireye girin → altta “Hesap dökümü”. Borç, ödenen kira-aidat-kömür ve bütün ödemeler çıkar; WhatsApp ile gönderin ya da dosya olarak paylaşın.', 'sekme:daireler'],
@@ -3509,6 +3512,50 @@ if (typeof document !== 'undefined') {
     if (e.key === 'Enter' && e.target && e.target.id === 'komut') { e.preventDefault(); komutCalistir(); }
   });
 }
+
+/* ---------- Kira artışı bildirimi: hazır WhatsApp mesajı ---------- */
+function artisMesaji(d) {
+  var t = sonrakiArtis(d) || bugun(), yeni = oneriKira(d);
+  var oran = +DB.ayarlar.tufe;
+  return (d.kiraci ? 'Sayın ' + d.kiraci : 'Merhaba') + ',\n' +
+    'Elif Apartmanı Daire ' + d.no + ' için yıllık kira artış dönemimiz ' + tarihAdi(t) + ' tarihinde başlıyor.\n' +
+    (yeni ? 'Yasal sınır olan yıllık TÜFE ortalaması' + (oran ? ' (%' + NF.format(oran) + ')' : '') + ' oranında, ' + ayAdi(t.slice(0, 7)) + ' ayından itibaren aylık kiranız ' + TL(d.kira) + ' yerine ' + TL(yeni) + ' olacaktır.\n'
+      : 'Yeni kira tutarı, yasal sınır olan yıllık TÜFE ortalaması oranında belirlenecek ve ayrıca bildirilecektir.\n') +
+    'Aidat ve diğer ödemeler aynı şekilde devam edecektir.\nBilginize sunar, iyi günler dileriz.';
+}
+function artisBildirildiMi(d) { var t = sonrakiArtis(d); return !!(d.artisBildirim && t && d.artisBildirim.donem === t); }
+function artisWaDugmesi(d) {
+  if (!waNumara(d.telefon)) return '';
+  return artisBildirildiMi(d)
+    ? '<button type="button" class="wa-btn bildirildi" data-act="artis-mesaj" data-id="' + d.id + '" aria-label="Kiracıya bildirildi, tekrar gönder">' + ikon('onay') + '</button>'
+    : '<button type="button" class="wa-btn" data-act="artis-mesaj" data-id="' + d.id + '" aria-label="Kira artışını WhatsApp ile bildir">' + WA_IKON + '</button>';
+}
+function artisMesajSayfasi(id) {
+  var d = daireBul(id); if (!d) return;
+  sayfaAc({
+    baslik: function () { return 'Daire ' + d.no + ' · artış mesajı'; },
+    ciz: function () {
+      var b = d.artisBildirim;
+      return (b && artisBildirildiMi(d) ? '<p class="note">' + esc(tarihAdi(b.tarih)) + ' tarihinde' + (b.kim ? ' ' + esc(kisaKim(b.kim)) + ' tarafından' : '') + ' gönderildi.</p>' : '') +
+        (oneriKira(d) ? '' : '<p class="note warn">TÜFE oranı girilmediği için mesajda yeni tutar yok. Ayarlar → Kira artışı ve ilan bölümünden oranı yazarsanız tutar mesaja eklenir.</p>') +
+        '<div class="form"><div class="field"><label for="am-metin">Mesaj (değiştirebilirsiniz)</label><textarea id="am-metin" class="uzun">' + esc(artisMesaji(d)) + '</textarea></div>' +
+        '<button type="button" class="btn wa-tam block ht-btn" data-act="artis-mesaj-gonder" data-id="' + d.id + '">' + WA_IKON + 'WhatsApp’ta gönder</button></div>';
+    }
+  });
+}
+Object.assign(EYLEM, {
+  'artis-mesaj': function (el) { artisMesajSayfasi(el.dataset.id); },
+  'artis-mesaj-gonder': function (el) {
+    var d = daireBul(el.dataset.id), n = waNumara(d && d.telefon);
+    if (!n) { toast('Bu dairede telefon numarası yok'); return; }
+    var m = ($('#am-metin').value || '').trim(); if (!m) { toast('Mesaj boş'); return; }
+    d.artisBildirim = { donem: sonrakiArtis(d), tarih: bugun(), kim: kimdir() };
+    kaydet();
+    var url = 'https://wa.me/' + n + '?text=' + encodeURIComponent(m);
+    if (BR && BR.openUrl) BR.openUrl(url); else window.open(url);
+    sayfaKapat(); yenile();
+  }
+});
 
 if (typeof document !== 'undefined' && document.getElementById('main')) document.addEventListener('DOMContentLoaded', baslat);
 if (typeof module !== 'undefined') {

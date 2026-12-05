@@ -762,3 +762,5 @@ body.sade .gelismis { display: none !important; }
 .ht-sira { background: var(--ok-soft); border-radius: 12px; }
 .wa-btn.sira { box-shadow: 0 0 0 3px color-mix(in srgb, #1FA855 35%, transparent); }
 .ht-not { font-size: 13px; flex: none; padding-right: 4px; }
+.wa-btn.bildirildi { background: var(--ok-soft); color: var(--ok); }
+.wa-btn.bildirildi svg { width: 20px; height: 20px; }
