@@ -2393,15 +2393,12 @@ function komurKasaSatirlari(sezon, toplanan) {
 
 /* Rapor: gelir – gider – net */
 function gelirGiderKarti(y, gelir) {
-  var gbGelir = gunubirlikGelir(function (k) { return (k.giris || '').slice(0, 4) === y; });
-  gelir += gbGelir;
   var l = DB.giderler.filter(function (g) { return (g.tarih || '').slice(0, 4) === y; });
   var gider = l.reduce(function (t, g) { return t + (+g.tutar || 0); }, 0), net = gelir - gider;
   var kat = {};
   l.forEach(function (g) { kat[g.kat] = (kat[g.kat] || 0) + (+g.tutar || 0); });
   return '<section class="card"><div class="card-head">' + baslik('cuzdan', y + ' gelir – gider') +
     '<button type="button" class="link" data-act="giderler">Giderler</button></div><dl class="kv">' +
-    (gbGelir ? '<dt>Günübirlik</dt><dd>' + TL(gbGelir) + '</dd>' : '') +
     '<dt>Toplam tahsilat</dt><dd>' + TL(gelir) + '</dd>' +
     '<dt>Giderler</dt><dd style="color:var(--bad)">' + (gider ? '−' : '') + TL(gider) + '</dd>' +
     '<dt><b>Net</b></dt><dd class="net' + (net < 0 ? ' bad' : '') + '">' + TL(net) + '</dd></dl>' +
@@ -2773,7 +2770,7 @@ var REHBER = [
     ['Teslim kaydı nedir, nasıl yapılır?', 'Kiracı girerken ve çıkarken dairenin durumunu kaydetmek için: daireye girin → “Teslim kayıtları” → “+ Giriş teslimi” ya da “+ Çıkış teslimi”. Anahtar sayısı, sayaçlar, oda oda iyi/hasarlı ve fotoğraflar girilir. Çıkış kaydı girişle yan yana karşılaştırılır; girişte iyi olup çıkışta hasarlı olanlar kırmızı görünür.', 'sekme:daireler'],
     ['Fotoğraf nasıl eklenir?', 'Teslim kaydında ya da arıza kaydında “Fotoğraf ekle”ye dokunun; kamerayla çekin ya da galeriden seçin. Fotoğrafa dokununca büyür, “Paylaş” ile gönderilir. Büyük hali çeken telefonda saklanır, diğer telefonlarda küçük kopyası görünür.', 'sekme:daireler'],
     ['Kira sözleşmesi nasıl hazırlanır?', 'Daireye girin → altta “Kira sözleşmesi”. Kiracı, kira, depozito ve aidat bilgileri hazır gelir; kiraya veren adı ve bina adresini bir kez yazın. “PDF olarak kaydet / yazdır” telefonun yazdırma ekranını açar, oradan PDF kaydedin. İmzalamadan önce bir avukata ya da emlakçıya kontrol ettirin.', 'sekme:daireler'],
-    ['Günübirlik daireler nerede?', 'Alt menüdeki “Günlük” sekmesinde, diğer dairelerden ayrı tutulur. Sağ alttaki “+ Konaklama” ile daire numarası, kime verildiği, telefon, giriş tarihi, günlük ücret ve alınan tutar girilir. Planlanan çıkış belli değilse boş bırakılır. Misafir çıkana kadar “kalıyor” sayılır ve geceler her gün kendiliğinden artar; planlanan gün geçtiği halde kalıyorsa turuncu uyarı çıkar. Misafir çıkınca “Çıktı” düğmesine basın; toplam o güne göre kesinleşir.', 'sekme:gunluk'],
+    ['Günübirlik daireler nerede?', 'Alt menüdeki “Günlük” sekmesinde, diğer dairelerden ayrı tutulur. Sağ alttaki “+ Konaklama” ile daire numarası, kime verildiği, telefon, giriş tarihi, günlük ücret ve alınan tutar girilir. Planlanan çıkış belli değilse boş bırakılır. Misafir çıkana kadar “kalıyor” sayılır ve geceler her gün kendiliğinden artar; planlanan gün geçtiği halde kalıyorsa turuncu uyarı çıkar. Misafir çıkınca “Çıktı” düğmesine basın; toplam o güne göre kesinleşir. Kira ve aidat kayıtlarına karışmaz; yılın toplam geliri, aylık grafik, daire daire kazanç ve alınmayan paralar Günlük sekmesindeki “yıllık özet” kartındadır.', 'sekme:gunluk'],
     ['Kiracı çıkınca ne yapmalıyım?', 'Daireye girin → altta “Kiracı çıktı”. Son ayı seçin; kiracı “Eski kiracılar”a taşınır, ödenmemiş borçları görünmeye devam eder.', 'sekme:daireler'],
     ['Abone numarası, petek sayısı nasıl değiştirilir?', 'Daireye girin → “Düzenle”. Elektrik ve su abone no, petek sayısı, kira ve özel aidat oradadır. Eksikleri toplu görmek için Özet’teki “Eksik bilgi → Tamamla”.', 'abonelikler'],
     ['Kira artışını kiracıya nasıl bildiririm?', 'Özet’teki “Kira artışı yaklaşanlar” kartında dairenin yanındaki yeşil WhatsApp düğmesine dokunun (ya da kira artışı ekranındaki “Kiracıya artışı bildir”). Tarih, eski ve yeni kira yazılı hazır mesaj açılır; isterseniz değiştirip gönderin. Gönderilenlerin yanında onay çıkar, üç telefonda da görünür.', 'sekme:ozet'],
@@ -3636,9 +3633,38 @@ function vGunluk() {
       dolu.map(function (k) { return '<div class="row-wrap">' + konSatiri(k) + '<button type="button" class="btn small ghost gb-cikti" data-act="kon-cikti" data-k="' + k.id + '">Çıktı</button></div>'; }).join('') +
       gelen.slice(0, 5).map(konSatiri).join('') + '</div></section>';
   }
+  h += gunlukYillikKart(ay.slice(0, 4));
   h += '<section class="card">' + baslik('takvim', ayAdi(ay)) +
     (ayL.length ? '<div class="list">' + ayL.map(konSatiri).join('') + '</div>' : '<p class="empty">Bu ay konaklama yok. Sağ alttaki “+ Konaklama” ile ekleyin.</p>') + '</section>';
   return h;
+}
+function gunlukYillikKart(y) {
+  var l = (DB.konaklamalar || []).filter(function (k) { return (k.giris || '').slice(0, 4) === y; });
+  if (!l.length) return '';
+  var aylik = [], gece = 0, top = 0, alinan = 0, daire = {};
+  for (var i = 0; i < 12; i++) aylik.push(0);
+  l.forEach(function (k) {
+    var a = +k.alinan || 0, g = konGece(k);
+    aylik[+k.giris.slice(5, 7) - 1] += a;
+    gece += g; top += konToplam(k); alinan += a;
+    var d = daire[k.daire] = daire[k.daire] || { no: k.daire, gelir: 0, gece: 0, adet: 0 };
+    d.gelir += a; d.gece += g; d.adet++;
+  });
+  var dl = Object.keys(daire).map(function (x) { return daire[x]; }).sort(function (a, b) { return b.gelir - a.gelir; });
+  var enCok = Math.max.apply(null, dl.map(function (d) { return d.gelir; }).concat([1]));
+  var alinmayan = l.filter(function (k) { return konKalan(k) > 0; });
+  return '<section class="card">' + baslik('grafik', y + ' yıllık özet') +
+    '<div class="big">' + TL(alinan) + '</div>' +
+    '<dl class="kv"><dt>Konaklama</dt><dd>' + l.length + '</dd><dt>Toplam gece</dt><dd>' + gece + '</dd>' +
+    '<dt>Ortalama gecelik</dt><dd>' + TL(gece ? Math.round(top / gece) : 0) + '</dd>' +
+    (top - alinan > 0 ? '<dt>Alınmayan</dt><dd style="color:var(--bad)">' + TL(top - alinan) + '</dd>' : '') + '</dl>' +
+    grafikHtml(aylik) +
+    '<h3 class="section-title">Daire daire</h3><div class="list">' + dl.map(function (d) {
+      return '<div class="rapor-satir"><span class="no">' + esc(d.no) + '</span><span class="row-main"><span class="row-title">' + d.adet + ' konaklama · ' + d.gece + ' gece</span>' +
+        '<span class="mini-bar"><i style="width:' + Math.max(2, Math.round(d.gelir / enCok * 100)) + '%"></i></span></span><span class="amt">' + TL(d.gelir) + '</span></div>';
+    }).join('') + '</div>' +
+    (alinmayan.length ? '<h3 class="section-title">Alınmayan paralar</h3><div class="list">' + alinmayan.map(konSatiri).join('') + '</div>' : '') +
+    '</section>';
 }
 function konFormu(kid) {
   var k = kid ? (DB.konaklamalar || []).filter(function (x) { return x.id === kid; })[0] : null;
