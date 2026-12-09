@@ -769,3 +769,6 @@ body.sade .gelismis { display: none !important; }
 .tabs { display: flex; }
 .tabs button { flex: 1 1 0; min-width: 0; }
 .tabs svg { width: 23px; height: 23px; }
+.gb-uyari { color: var(--warn) !important; font-weight: 600; opacity: 1 !important; }
+.gb-cikti { flex: none; align-self: center; margin-left: 4px; padding: 8px 12px; }
+.btn.ok { background: var(--ok); color: #fff; }
