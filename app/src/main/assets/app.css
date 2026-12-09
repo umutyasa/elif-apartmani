@@ -764,3 +764,8 @@ body.sade .gelismis { display: none !important; }
 .ht-not { font-size: 13px; flex: none; padding-right: 4px; }
 .wa-btn.bildirildi { background: var(--ok-soft); color: var(--ok); }
 .wa-btn.bildirildi svg { width: 20px; height: 20px; }
+.gb-no.dolu { background: var(--ok-soft); color: var(--ok); }
+.tabs button span { font-size: 12px; }
+.tabs { display: flex; }
+.tabs button { flex: 1 1 0; min-width: 0; }
+.tabs svg { width: 23px; height: 23px; }
