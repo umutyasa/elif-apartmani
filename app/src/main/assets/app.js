@@ -2017,7 +2017,7 @@ W.onBack = function () {
 };
 W.onAppResume = function () {
   var simdi = Date.now();
-  if (!S.sonKontrol || simdi - S.sonKontrol > 3 * 3600 * 1000) { S.sonKontrol = simdi; if (!S.guncelleme) guncellemeKontrol(false); }
+  if (!S.sonKontrol || simdi - S.sonKontrol > 20 * 60 * 1000) { S.sonKontrol = simdi; if (!S.guncelleme) guncellemeKontrol(false); }
   if (!YIGIN.length) ciz();
   hatirlatmalariGonder();
   if (typeof esitle === 'function') esitle('devam');
@@ -3613,7 +3613,7 @@ function konDaireAy(k, ay) { return (k.giris || '').slice(0, 7) <= ay && konBiti
 function konDurumCip(k) {
   var du = konDurum(k);
   if (konGecikti(k)) return '<span class="gb-cip turuncu">⚠️ Çıkış günü geçti</span>';
-  if (du === 'dolu') return '<span class="gb-cip yesil">🟢 Kalıyor · ' + konGece(k) + '. gece</span>';
+  if (du === 'dolu') return '<span class="gb-cip yesil">🟢 Kalıyor</span>';
   if (du === 'gelecek') { var g = gunFark(bugun(), k.giris); return '<span class="gb-cip mavi">🔵 ' + (g === 1 ? 'Yarın geliyor' : g + ' gün sonra') + '</span>'; }
   return '<span class="gb-cip gri">⚪ Çıktı</span>';
 }
@@ -3625,8 +3625,8 @@ function konKart(k, eylem) {
     '<button type="button" class="gb-ust" data-act="kon-duzenle" data-k="' + k.id + '">' +
       '<span class="gb-daire"><small>Daire</small><b>' + esc(k.daire || '?') + '</b></span>' +
       '<span class="gb-orta"><span class="gb-ad">' + esc(k.ad || 'Misafir') + '</span>' +
-        '<span class="gb-satir">📅 ' + esc(tarihAdi(k.giris, false)) + ' → ' + cikis + '</span>' +
-        '<span class="gb-satir">🌙 ' + konGece(k) + ' gece × ' + TL(k.ucret) + '</span>' +
+        '<span class="gb-satir">📅 <b>' + esc(tarihAdi(k.giris, false)) + '</b><i class="gb-ok">→</i><b>' + cikis + '</b></span>' +
+        '<span class="gb-satir">🌙 <b>' + konGece(k) + ' gece</b><i class="gb-ok">×</i><b>' + TL(k.ucret) + '</b></span>' +
         '<span class="gb-cipler">' + konDurumCip(k) + odeme + '</span></span>' +
       '<span class="gb-tutar"><b>' + TL(top) + '</b>' + (+k.alinan ? '<small>alınan ' + TL(k.alinan) + '</small>' : '') + '</span>' +
     '</button>' +
@@ -3636,16 +3636,32 @@ function konKart(k, eylem) {
       (waNumara(k.tel) ? '<button type="button" class="btn small gb-wa" data-act="kon-wa" data-k="' + k.id + '">💬 WhatsApp</button>' : '') +
     '</div>' : '') + '</div>';
 }
-function konBolum(ikonEmoji, metin, l, eylem, bos) {
+function konBolum(ikonEmoji, metin, l, eylem, bos, id) {
   if (!l.length && !bos) return '';
-  return '<section class="card gb-bolum"><h2 class="gb-baslik">' + ikonEmoji + ' ' + esc(metin) + (l.length ? ' <span class="gb-say">' + l.length + '</span>' : '') + '</h2>' +
+  return '<section class="card gb-bolum"' + (id ? ' id="' + id + '"' : '') + '><h2 class="gb-baslik">' + ikonEmoji + ' ' + esc(metin) + (l.length ? ' <span class="gb-say">' + l.length + '</span>' : '') + '</h2>' +
     (l.length ? '<div class="gb-liste">' + l.map(function (k) { return konKart(k, eylem); }).join('') + '</div>' : '<p class="empty">' + bos + '</p>') + '</section>';
 }
-function konKutular(kaz, alinan, kal) {
-  return '<div class="gb-kutular">' +
-    '<div class="gb-kutu"><small>💰 Kazanılan</small><b>' + TL(kaz) + '</b></div>' +
-    '<div class="gb-kutu yesil"><small>✅ Tahsil edilen</small><b>' + TL(alinan) + '</b></div>' +
-    '<div class="gb-kutu ' + (kal ? 'kirmizi' : 'gri') + '"><small>⏳ Alınmayan</small><b>' + TL(kal) + '</b></div></div>';
+function konKutular(kaz, alinan, kal, kap) {
+  function kutu(tip, cls, et, v) { return '<button type="button" class="gb-kutu ' + cls + '" data-act="kon-liste" data-tip="' + tip + '" data-kap="' + kap + '"><small>' + et + '</small><b>' + TL(v) + '</b><span class="gb-git">›</span></button>'; }
+  return '<div class="gb-kutular">' + kutu('kaz', '', '💰 Kazanılan', kaz) + kutu('tahsil', 'yesil', '✅ Tahsil edilen', alinan) + kutu('kalan', kal ? 'kirmizi' : 'gri', '⏳ Alınmayan', kal) + '</div>';
+}
+function konKapsam(kap) { return (DB.konaklamalar || []).filter(function (k) { return kap.length === 4 ? (k.giris || '').slice(0, 4) === kap : konDaireAy(k, kap); }); }
+var KON_LISTE = {
+  kaz: { ad: '💰 Kazanılan', f: function (k) { return konToplam(k) > 0; }, t: konToplam, bos: 'Bu dönemde konaklama yok.' },
+  tahsil: { ad: '✅ Tahsil edilen', f: function (k) { return +k.alinan > 0; }, t: function (k) { return +k.alinan || 0; }, bos: 'Bu dönemde alınan ödeme yok.' },
+  kalan: { ad: '⏳ Alınmayan', f: function (k) { return konKalan(k) > 0; }, t: konKalan, bos: 'Alınmayan para yok. 👍' }
+};
+function konListeSayfasi(tip, kap) {
+  var T = KON_LISTE[tip];
+  sayfaAc({
+    baslik: function () { return T.ad + ' · ' + (kap.length === 4 ? kap : ayAdi(kap)); },
+    ciz: function () {
+      var l = konKapsam(kap).filter(T.f).sort(function (a, b) { return T.t(b) - T.t(a); });
+      var top = l.reduce(function (s, k) { return s + T.t(k); }, 0);
+      return '<div class="gb-sayfa-ust ' + tip + '"><span>' + l.length + ' konaklama</span><b>' + TL(top) + '</b></div>' +
+        (l.length ? '<div class="gb-liste">' + l.map(function (k) { return konKart(k, true); }).join('') + '</div>' : '<p class="empty">' + T.bos + '</p>');
+    }
+  });
 }
 function vGunluk() {
   var l = konListe(), ay = S.ay;
@@ -3656,12 +3672,13 @@ function vGunluk() {
   var eski = l.filter(function (k) { return konDurum(k) === 'bitti' && konKalan(k) > 0 && !konDaireAy(k, ay); });
   var kaz = 0, alin = 0, gece = 0;
   ayL.forEach(function (k) { kaz += konToplam(k); alin += +k.alinan || 0; gece += konGece(k); });
-  var h = '<section class="card gb-ozet"><h2 class="gb-baslik">🏨 ' + esc(ayAdi(ay)) + '</h2>' + konKutular(kaz, alin, Math.max(0, kaz - alin)) +
-    '<div class="gb-cipler gb-sayac"><span class="gb-cip yesil">🟢 ' + dolu.length + ' dolu</span><span class="gb-cip mavi">🔵 ' + gelen.length + ' rezervasyon</span>' +
-    '<span class="gb-cip gri">🏠 ' + ayL.length + ' konaklama</span><span class="gb-cip gri">🌙 ' + gece + ' gece</span></div></section>';
-  h += konBolum('🟢', 'Şu an kalanlar', dolu, true, l.length ? 'Şu an kalan misafir yok.' : 'Henüz kayıt yok. Sağ alttaki “+ Konaklama” ile ekleyin.');
-  h += konBolum('🔵', 'Rezervasyonlar', gelen, true);
-  h += konBolum('⚪', ayAdi(ay) + ' çıkanlar', cikan, true);
+  function git(h, cls, metin) { return '<button type="button" class="gb-cip ' + cls + '" data-act="kon-git" data-hedef="' + h + '">' + metin + '</button>'; }
+  var h = '<section class="card gb-ozet"><h2 class="gb-baslik">🏨 ' + esc(ayAdi(ay)) + ' özeti</h2>' + konKutular(kaz, alin, Math.max(0, kaz - alin), ay) +
+    '<div class="gb-cipler gb-sayac">' + git('gb-dolu', 'yesil', '🟢 ' + dolu.length + ' dolu') + git('gb-rez', 'mavi', '🔵 ' + gelen.length + ' rezervasyon') +
+    git('gb-cikan', 'gri', '⚪ ' + cikan.length + ' çıktı') + '<span class="gb-cip gri">🌙 ' + gece + ' gece</span></div></section>';
+  h += konBolum('🟢', 'Şu an kalanlar', dolu, true, l.length ? 'Şu an kalan misafir yok.' : 'Henüz kayıt yok. Sağ alttaki “+ Konaklama” ile ekleyin.', 'gb-dolu');
+  h += konBolum('🔵', 'Rezervasyonlar', gelen, true, 'Yaklaşan rezervasyon yok.', 'gb-rez');
+  h += konBolum('⚪', ayAdi(ay) + ' çıkanlar', cikan, true, 'Bu ay çıkan misafir yok.', 'gb-cikan');
   h += konBolum('⏳', 'Önceki aylardan alınmayan', eski, true);
   h += gunlukYillikKart(ay.slice(0, 4));
   return h;
@@ -3680,7 +3697,7 @@ function gunlukYillikKart(y) {
   });
   var dl = Object.keys(daire).map(function (x) { return daire[x]; }).sort(function (a, b) { return b.gelir - a.gelir; });
   var enCok = Math.max.apply(null, dl.map(function (d) { return d.gelir; }).concat([1]));
-  return '<section class="card gb-bolum"><h2 class="gb-baslik">📊 ' + y + ' yıllık özet</h2>' + konKutular(top, alinan, Math.max(0, top - alinan)) +
+  return '<section class="card gb-bolum"><h2 class="gb-baslik">📊 ' + y + ' yıllık özet</h2>' + konKutular(top, alinan, Math.max(0, top - alinan), y) +
     '<div class="gb-cipler gb-sayac"><span class="gb-cip gri">🏠 ' + l.length + ' konaklama</span><span class="gb-cip gri">🌙 ' + gece + ' gece</span>' +
     '<span class="gb-cip gri">💲 ort. ' + TL(gece ? Math.round(top / gece) : 0) + '/gece</span></div>' +
     grafikHtml(aylik) +
@@ -3694,6 +3711,7 @@ function konFormu(kid) {
   var son = konListe()[0];
   var x = k || { daire: '', ad: '', tel: '', giris: bugun(), cikis: '', ucret: son ? son.ucret : '', alinan: '', not: '' };
   sayfaAc({
+    konForm: true,
     baslik: function () { return k ? 'Konaklama' : 'Yeni konaklama'; },
     ciz: function () {
       function alan(i, et, v, ek) { return '<div class="field"><label for="' + i + '">' + et + '</label><input id="' + i + '" value="' + esc(v == null ? '' : v) + '"' + (ek || '') + '></div>'; }
@@ -3756,7 +3774,7 @@ Object.assign(EYLEM, {
     var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
     var onceki = k.cikti || '';
     k.cikti = bugun() > k.giris ? bugun() : gunEkle(k.giris, 1);
-    kaydet(); if (YIGIN.length) sayfaKapat(); yenile();
+    kaydet(); if (YIGIN.length && YIGIN[YIGIN.length - 1].konForm) sayfaKapat(); yenile();
     var kal = konKalan(k);
     toast('Daire ' + k.daire + ' çıkış yaptı · ' + konGece(k) + ' gece = ' + TL(konToplam(k)) + (kal ? ', kalan ' + TL(kal) : ''), function () { k.cikti = onceki; kaydet(); yenile(); toast('Geri alındı'); });
   },
@@ -3779,6 +3797,8 @@ Object.assign(EYLEM, {
     k.alinan = onceki + t; kaydet(); sayfaKapat(); yenile();
     toast('Daire ' + k.daire + ' · ' + TL(t) + ' alındı' + (konKalan(k) ? ', kalan ' + TL(konKalan(k)) : ''), function () { k.alinan = onceki; kaydet(); yenile(); toast('Geri alındı'); });
   },
+  'kon-liste': function (el) { konListeSayfasi(el.dataset.tip, el.dataset.kap); },
+  'kon-git': function (el) { var e = document.getElementById(el.dataset.hedef); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   'kon-duzenle': function (el) { konFormu(el.dataset.k); },
   'kon-kaydet': function (el) { konKaydet(el.dataset.k || null); },
   'kon-sil': function (el) {
