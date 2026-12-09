@@ -772,3 +772,46 @@ body.sade .gelismis { display: none !important; }
 .gb-uyari { color: var(--warn) !important; font-weight: 600; opacity: 1 !important; }
 .gb-cikti { flex: none; align-self: center; margin-left: 4px; padding: 8px 12px; }
 .btn.ok { background: var(--ok); color: #fff; }
+/* Günübirlik (Günlük sekmesi) */
+.gb-baslik { font-size: 17px; font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
+.gb-say { margin-left: auto; font-size: 13px; font-weight: 700; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 9px; }
+.gb-kutular { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gb-kutu { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 9px 8px; min-width: 0; }
+.gb-kutu small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-kutu b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gb-kutu.yesil b { color: var(--ok); } .gb-kutu.kirmizi b { color: var(--bad); } .gb-kutu.gri b { color: var(--muted); }
+.gb-cipler { display: flex; flex-wrap: wrap; gap: 6px; }
+.gb-sayac { margin-top: 10px; }
+.gb-cip { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; background: var(--idle-soft); color: var(--ink); }
+.gb-cip.yesil { background: var(--ok-soft); color: var(--ok); } .gb-cip.mavi { background: var(--accent-soft); color: var(--accent); }
+.gb-cip.turuncu { background: var(--warn-soft); color: var(--warn); } .gb-cip.kirmizi { background: var(--bad-soft); color: var(--bad); }
+.gb-liste { display: flex; flex-direction: column; gap: 10px; }
+.gb-kart { border: 1px solid var(--line); border-left: 4px solid var(--idle); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.gb-kart.dolu { border-left-color: var(--ok); } .gb-kart.gelecek { border-left-color: var(--accent); } .gb-kart.gecikti { border-left-color: var(--warn); }
+.gb-ust { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px; background: none; border: 0; text-align: left; color: inherit; font: inherit; }
+.gb-daire { flex: none; width: 48px; text-align: center; border-radius: 10px; padding: 4px 0; background: var(--idle-soft); line-height: 1.1; }
+.gb-daire small { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+.gb-daire b { font-size: 19px; }
+.dolu .gb-daire { background: var(--ok-soft); color: var(--ok); } .gelecek .gb-daire { background: var(--accent-soft); color: var(--accent); }
+.gb-orta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.gb-ad { font-weight: 700; font-size: 16px; }
+.gb-satir { font-size: 14px; color: var(--muted); }
+.gb-acik { color: var(--warn); font-style: normal; font-weight: 600; }
+.gb-orta .gb-cipler { margin-top: 3px; }
+.gb-tutar { flex: none; text-align: right; display: flex; flex-direction: column; }
+.gb-tutar b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gb-tutar small { font-size: 12px; color: var(--ok); white-space: nowrap; }
+.gb-eylem { display: flex; gap: 8px; padding: 0 10px 10px; }
+.gb-eylem .btn { flex: 1 1 0; min-width: 0; padding: 8px 6px; white-space: nowrap; }
+body .gb-kart .gb-eylem .btn.gb-odeme.gb-odeme { background: var(--ok); color: #fff; border: 0; }
+body .gb-kart .gb-eylem .btn.gb-cik.gb-cik { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+body .gb-kart .gb-eylem .btn.gb-wa.gb-wa { background: var(--surface); color: #1a9e55; border: 1px solid var(--line); }
+body.buyuk .gb-kutular { grid-template-columns: 1fr; }
+body.buyuk .gb-ust { flex-wrap: wrap; }
+body.buyuk .gb-tutar { width: 100%; flex-direction: row; justify-content: space-between; align-items: baseline; }
+body.buyuk .gb-orta { flex-basis: calc(100% - 60px); }
+body.buyuk .gb-tutar { padding-left: 58px; }
+body.buyuk .gb-eylem { flex-wrap: wrap; }
+body.buyuk .gb-eylem .btn { flex: 1 1 40%; }
+body.koyu .btn.ok { background: #2E8B57; }
+body.koyu .gb-kart .gb-eylem .btn.gb-odeme.gb-odeme { background: #2E8B57; }

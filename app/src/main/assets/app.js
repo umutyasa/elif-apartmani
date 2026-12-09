@@ -3609,33 +3609,61 @@ function konDurum(k) { return k.cikti ? 'bitti' : k.giris && k.giris <= bugun() 
 function konGecikti(k) { return konDurum(k) === 'dolu' && k.cikis && k.cikis < bugun(); }
 function konListe() { return (DB.konaklamalar || []).slice().sort(function (a, b) { return a.giris < b.giris ? 1 : -1; }); }
 function gunubirlikGelir(filtre) { return (DB.konaklamalar || []).filter(filtre).reduce(function (t, k) { return t + (+k.alinan || 0); }, 0); }
-function konSatiri(k) {
-  var du = konDurum(k), kal = konKalan(k);
-  return '<button type="button" class="row od-row" data-act="kon-duzenle" data-k="' + k.id + '">' +
-    '<span class="no gb-no' + (du === 'dolu' ? ' dolu' : '') + '">' + esc(k.daire || '?') + '</span>' +
-    '<span class="row-main"><span class="row-title">' + esc(k.ad || 'Misafir') + '</span>' +
-    '<span class="row-sub">' + esc(tarihAdi(k.giris, false)) + ' → ' + (k.cikti ? esc(tarihAdi(k.cikti, false)) : k.cikis ? esc(tarihAdi(k.cikis, false)) + (du === 'dolu' ? ' (plan)' : '') : 'belli değil') + ' · ' + konGece(k) + ' gece × ' + TL(k.ucret) + '</span>' +
-    '<span class="row-meta' + (konGecikti(k) ? ' gb-uyari' : '') + '">' + (konGecikti(k) ? 'Çıkış günü geçti, hâlâ kalıyor' : du === 'dolu' ? 'Kalıyor · ' + konGece(k) + '. gece' : du === 'gelecek' ? 'Rezervasyon' : 'Çıktı') + (k.kim ? ' · ' + esc(kisaKim(k.kim)) : '') + '</span></span>' +
-    '<span class="row-end"><span class="amt">' + TL(konToplam(k)) + '</span>' + (kal ? '<span class="row-sub" style="color:var(--bad)">' + TL(kal) + ' alınmadı</span>' : '<span class="row-sub" style="color:var(--ok)">Ödendi</span>') + '</span></button>';
+function konDaireAy(k, ay) { return (k.giris || '').slice(0, 7) <= ay && konBitis(k).slice(0, 7) >= ay; }
+function konDurumCip(k) {
+  var du = konDurum(k);
+  if (konGecikti(k)) return '<span class="gb-cip turuncu">⚠️ Çıkış günü geçti</span>';
+  if (du === 'dolu') return '<span class="gb-cip yesil">🟢 Kalıyor · ' + konGece(k) + '. gece</span>';
+  if (du === 'gelecek') { var g = gunFark(bugun(), k.giris); return '<span class="gb-cip mavi">🔵 ' + (g === 1 ? 'Yarın geliyor' : g + ' gün sonra') + '</span>'; }
+  return '<span class="gb-cip gri">⚪ Çıktı</span>';
+}
+function konKart(k, eylem) {
+  var du = konDurum(k), kal = konKalan(k), top = konToplam(k);
+  var cikis = k.cikti ? tarihAdi(k.cikti, false) : k.cikis ? tarihAdi(k.cikis, false) + (du === 'dolu' ? ' (plan)' : '') : '<i class="gb-acik">belli değil</i>';
+  var odeme = !top ? '' : kal ? '<span class="gb-cip kirmizi">💰 ' + TL(kal) + ' alınmadı</span>' : '<span class="gb-cip yesil">✅ Ödendi</span>';
+  return '<div class="gb-kart ' + du + (konGecikti(k) ? ' gecikti' : '') + '">' +
+    '<button type="button" class="gb-ust" data-act="kon-duzenle" data-k="' + k.id + '">' +
+      '<span class="gb-daire"><small>Daire</small><b>' + esc(k.daire || '?') + '</b></span>' +
+      '<span class="gb-orta"><span class="gb-ad">' + esc(k.ad || 'Misafir') + '</span>' +
+        '<span class="gb-satir">📅 ' + esc(tarihAdi(k.giris, false)) + ' → ' + cikis + '</span>' +
+        '<span class="gb-satir">🌙 ' + konGece(k) + ' gece × ' + TL(k.ucret) + '</span>' +
+        '<span class="gb-cipler">' + konDurumCip(k) + odeme + '</span></span>' +
+      '<span class="gb-tutar"><b>' + TL(top) + '</b>' + (+k.alinan ? '<small>alınan ' + TL(k.alinan) + '</small>' : '') + '</span>' +
+    '</button>' +
+    (eylem ? '<div class="gb-eylem">' +
+      (kal ? '<button type="button" class="btn small gb-odeme" data-act="kon-odeme" data-k="' + k.id + '">💵 Ödeme al</button>' : '') +
+      (du === 'dolu' ? '<button type="button" class="btn small gb-cik" data-act="kon-cikti" data-k="' + k.id + '">🚪 Çıktı</button>' : '') +
+      (waNumara(k.tel) ? '<button type="button" class="btn small gb-wa" data-act="kon-wa" data-k="' + k.id + '">💬 WhatsApp</button>' : '') +
+    '</div>' : '') + '</div>';
+}
+function konBolum(ikonEmoji, metin, l, eylem, bos) {
+  if (!l.length && !bos) return '';
+  return '<section class="card gb-bolum"><h2 class="gb-baslik">' + ikonEmoji + ' ' + esc(metin) + (l.length ? ' <span class="gb-say">' + l.length + '</span>' : '') + '</h2>' +
+    (l.length ? '<div class="gb-liste">' + l.map(function (k) { return konKart(k, eylem); }).join('') + '</div>' : '<p class="empty">' + bos + '</p>') + '</section>';
+}
+function konKutular(kaz, alinan, kal) {
+  return '<div class="gb-kutular">' +
+    '<div class="gb-kutu"><small>💰 Kazanılan</small><b>' + TL(kaz) + '</b></div>' +
+    '<div class="gb-kutu yesil"><small>✅ Tahsil edilen</small><b>' + TL(alinan) + '</b></div>' +
+    '<div class="gb-kutu ' + (kal ? 'kirmizi' : 'gri') + '"><small>⏳ Alınmayan</small><b>' + TL(kal) + '</b></div></div>';
 }
 function vGunluk() {
-  var l = konListe(), ay = S.ay, b = bugun();
-  var dolu = l.filter(function (k) { return konDurum(k) === 'dolu'; });
+  var l = konListe(), ay = S.ay;
+  var dolu = l.filter(function (k) { return konDurum(k) === 'dolu'; }).sort(function (a, c) { return String(a.daire).localeCompare(String(c.daire), 'tr', { numeric: true }); });
   var gelen = l.filter(function (k) { return konDurum(k) === 'gelecek'; }).sort(function (a, c) { return a.giris < c.giris ? -1 : 1; });
-  var ayL = l.filter(function (k) { return (k.giris || '').slice(0, 7) <= ay && konBitis(k).slice(0, 7) >= ay; });
-  var ayGelir = gunubirlikGelir(function (k) { return (k.giris || '').slice(0, 7) === ay; });
-  var alacak = l.reduce(function (t, k) { return t + konKalan(k); }, 0);
-  var h = '<section class="card gc-ozet"><div class="gc-toplam"><span><b>' + TL(ayGelir) + '</b><small>' + esc(ayAdi(ay)) + ' geliri · ' + ayL.length + ' konaklama</small></span></div>' +
-    '<dl class="kv"><dt>Şu an dolu</dt><dd>' + (dolu.length ? dolu.map(function (k) { return 'Daire ' + esc(k.daire); }).join(', ') : 'Yok') + '</dd>' +
-    (alacak ? '<dt>Alınmayan</dt><dd style="color:var(--bad)">' + TL(alacak) + '</dd>' : '') + '</dl></section>';
-  if (dolu.length || gelen.length) {
-    h += '<section class="card">' + baslik('anahtar', 'Şu an ve yakında') + '<div class="list">' +
-      dolu.map(function (k) { return '<div class="row-wrap">' + konSatiri(k) + '<button type="button" class="btn small ghost gb-cikti" data-act="kon-cikti" data-k="' + k.id + '">Çıktı</button></div>'; }).join('') +
-      gelen.slice(0, 5).map(konSatiri).join('') + '</div></section>';
-  }
+  var ayL = l.filter(function (k) { return konDaireAy(k, ay); });
+  var cikan = ayL.filter(function (k) { return konDurum(k) === 'bitti'; });
+  var eski = l.filter(function (k) { return konDurum(k) === 'bitti' && konKalan(k) > 0 && !konDaireAy(k, ay); });
+  var kaz = 0, alin = 0, gece = 0;
+  ayL.forEach(function (k) { kaz += konToplam(k); alin += +k.alinan || 0; gece += konGece(k); });
+  var h = '<section class="card gb-ozet"><h2 class="gb-baslik">🏨 ' + esc(ayAdi(ay)) + '</h2>' + konKutular(kaz, alin, Math.max(0, kaz - alin)) +
+    '<div class="gb-cipler gb-sayac"><span class="gb-cip yesil">🟢 ' + dolu.length + ' dolu</span><span class="gb-cip mavi">🔵 ' + gelen.length + ' rezervasyon</span>' +
+    '<span class="gb-cip gri">🏠 ' + ayL.length + ' konaklama</span><span class="gb-cip gri">🌙 ' + gece + ' gece</span></div></section>';
+  h += konBolum('🟢', 'Şu an kalanlar', dolu, true, l.length ? 'Şu an kalan misafir yok.' : 'Henüz kayıt yok. Sağ alttaki “+ Konaklama” ile ekleyin.');
+  h += konBolum('🔵', 'Rezervasyonlar', gelen, true);
+  h += konBolum('⚪', ayAdi(ay) + ' çıkanlar', cikan, true);
+  h += konBolum('⏳', 'Önceki aylardan alınmayan', eski, true);
   h += gunlukYillikKart(ay.slice(0, 4));
-  h += '<section class="card">' + baslik('takvim', ayAdi(ay)) +
-    (ayL.length ? '<div class="list">' + ayL.map(konSatiri).join('') + '</div>' : '<p class="empty">Bu ay konaklama yok. Sağ alttaki “+ Konaklama” ile ekleyin.</p>') + '</section>';
   return h;
 }
 function gunlukYillikKart(y) {
@@ -3644,27 +3672,22 @@ function gunlukYillikKart(y) {
   var aylik = [], gece = 0, top = 0, alinan = 0, daire = {};
   for (var i = 0; i < 12; i++) aylik.push(0);
   l.forEach(function (k) {
-    var a = +k.alinan || 0, g = konGece(k);
-    aylik[+k.giris.slice(5, 7) - 1] += a;
-    gece += g; top += konToplam(k); alinan += a;
+    var a = +k.alinan || 0, g = konGece(k), t = konToplam(k);
+    aylik[+k.giris.slice(5, 7) - 1] += t;
+    gece += g; top += t; alinan += a;
     var d = daire[k.daire] = daire[k.daire] || { no: k.daire, gelir: 0, gece: 0, adet: 0 };
-    d.gelir += a; d.gece += g; d.adet++;
+    d.gelir += t; d.gece += g; d.adet++;
   });
   var dl = Object.keys(daire).map(function (x) { return daire[x]; }).sort(function (a, b) { return b.gelir - a.gelir; });
   var enCok = Math.max.apply(null, dl.map(function (d) { return d.gelir; }).concat([1]));
-  var alinmayan = l.filter(function (k) { return konKalan(k) > 0; });
-  return '<section class="card">' + baslik('grafik', y + ' yıllık özet') +
-    '<div class="big">' + TL(alinan) + '</div>' +
-    '<dl class="kv"><dt>Konaklama</dt><dd>' + l.length + '</dd><dt>Toplam gece</dt><dd>' + gece + '</dd>' +
-    '<dt>Ortalama gecelik</dt><dd>' + TL(gece ? Math.round(top / gece) : 0) + '</dd>' +
-    (top - alinan > 0 ? '<dt>Alınmayan</dt><dd style="color:var(--bad)">' + TL(top - alinan) + '</dd>' : '') + '</dl>' +
+  return '<section class="card gb-bolum"><h2 class="gb-baslik">📊 ' + y + ' yıllık özet</h2>' + konKutular(top, alinan, Math.max(0, top - alinan)) +
+    '<div class="gb-cipler gb-sayac"><span class="gb-cip gri">🏠 ' + l.length + ' konaklama</span><span class="gb-cip gri">🌙 ' + gece + ' gece</span>' +
+    '<span class="gb-cip gri">💲 ort. ' + TL(gece ? Math.round(top / gece) : 0) + '/gece</span></div>' +
     grafikHtml(aylik) +
-    '<h3 class="section-title">Daire daire</h3><div class="list">' + dl.map(function (d) {
-      return '<div class="rapor-satir"><span class="no">' + esc(d.no) + '</span><span class="row-main"><span class="row-title">' + d.adet + ' konaklama · ' + d.gece + ' gece</span>' +
+    '<h3 class="section-title">🏠 Daire daire</h3><div class="list">' + dl.map(function (d) {
+      return '<div class="rapor-satir"><span class="no gb-no">' + esc(d.no) + '</span><span class="row-main"><span class="row-title">' + d.adet + ' konaklama · ' + d.gece + ' gece</span>' +
         '<span class="mini-bar"><i style="width:' + Math.max(2, Math.round(d.gelir / enCok * 100)) + '%"></i></span></span><span class="amt">' + TL(d.gelir) + '</span></div>';
-    }).join('') + '</div>' +
-    (alinmayan.length ? '<h3 class="section-title">Alınmayan paralar</h3><div class="list">' + alinmayan.map(konSatiri).join('') + '</div>' : '') +
-    '</section>';
+    }).join('') + '</div></section>';
 }
 function konFormu(kid) {
   var k = kid ? (DB.konaklamalar || []).filter(function (x) { return x.id === kid; })[0] : null;
@@ -3675,17 +3698,17 @@ function konFormu(kid) {
     ciz: function () {
       function alan(i, et, v, ek) { return '<div class="field"><label for="' + i + '">' + et + '</label><input id="' + i + '" value="' + esc(v == null ? '' : v) + '"' + (ek || '') + '></div>'; }
       return '<div class="form">' +
-        '<div class="grid2">' + alan('kn-daire', 'Daire', x.daire, ' inputmode="numeric" placeholder="Örn. 2"') + alan('kn-ad', 'Kime verildi', x.ad, ' autocomplete="off"') + '</div>' +
-        alan('kn-tel', 'Telefon', x.tel, ' type="tel"') +
-        '<div class="grid2">' + alan('kn-giris', 'Giriş', x.giris, ' type="date"') + alan('kn-cikis', 'Planlanan çıkış', x.cikis, ' type="date"') + '</div>' +
+        '<div class="grid2">' + alan('kn-daire', '🏠 Daire', x.daire, ' inputmode="numeric" placeholder="Örn. 2"') + alan('kn-ad', '👤 Kime verildi', x.ad, ' autocomplete="off"') + '</div>' +
+        alan('kn-tel', '📞 Telefon', x.tel, ' type="tel"') +
+        '<div class="grid2">' + alan('kn-giris', '📅 Giriş', x.giris, ' type="date"') + alan('kn-cikis', '🚪 Planlanan çıkış', x.cikis, ' type="date"') + '</div>' +
         '<p class="note">Çıkış belli değilse boş bırakın; geceler, çıkış yapılana kadar her gün kendiliğinden artar.</p>' +
-        (k && k.cikti ? alan('kn-cikti', 'Çıktığı gün', k.cikti, ' type="date"') : '<label class="check kutu" id="kn-ciktimi-kutu" hidden><input id="kn-ciktimi" type="checkbox" checked> Misafir bu tarihte çıktı (geçmiş kayıt)</label>') +
-        (k && !k.cikti && konDurum(k) === 'dolu' ? '<button type="button" class="btn ok block" data-act="kon-cikti" data-k="' + k.id + '">Çıkış yaptı (bugün)</button>' : '') +
-        '<div class="grid2">' + alan('kn-ucret', 'Günlük ücret (₺)', x.ucret, ' inputmode="decimal"') + alan('kn-alinan', 'Alınan (₺)', x.alinan, ' inputmode="decimal"') + '</div>' +
+        (k && k.cikti ? alan('kn-cikti', '⚪ Çıktığı gün', k.cikti, ' type="date"') : '<label class="check kutu" id="kn-ciktimi-kutu" hidden><input id="kn-ciktimi" type="checkbox" checked> Misafir bu tarihte çıktı (geçmiş kayıt)</label>') +
+        (k && !k.cikti && konDurum(k) === 'dolu' ? '<button type="button" class="btn ok block" data-act="kon-cikti" data-k="' + k.id + '">🚪 Çıkış yaptı (bugün)</button>' : '') +
+        '<div class="grid2">' + alan('kn-ucret', '💲 Gecelik ücret (₺)', x.ucret, ' inputmode="decimal"') + alan('kn-alinan', '✅ Alınan (₺)', x.alinan, ' inputmode="decimal"') + '</div>' +
         '<section class="card kn-hesap" id="kn-hesap"></section>' +
-        '<div class="field"><label for="kn-not">Not</label><input id="kn-not" value="' + esc(x.not || '') + '" placeholder="Örn. 2 kişi, kimlik fotokopisi alındı"></div>' +
+        '<div class="field"><label for="kn-not">📝 Not</label><input id="kn-not" value="' + esc(x.not || '') + '" placeholder="Örn. 2 kişi, kimlik fotokopisi alındı"></div>' +
         '<button type="button" class="btn block" data-act="kon-kaydet" data-k="' + (k ? k.id : '') + '">Kaydet</button>' +
-        (k && waNumara(k.tel) ? '<button type="button" class="btn wa-tam block" data-act="kon-wa" data-k="' + k.id + '">WhatsApp’tan yaz</button>' : '') +
+        (k && waNumara(k.tel) ? '<button type="button" class="btn wa-tam block" data-act="kon-wa" data-k="' + k.id + '">💬 WhatsApp’tan yaz</button>' : '') +
         (k ? '<button type="button" class="btn danger block" data-act="kon-sil" data-k="' + k.id + '">Sil</button>' : '') + '</div>';
     },
     hazir: function () {
@@ -3695,8 +3718,8 @@ function konFormu(kid) {
         var ck = document.getElementById('kn-ciktimi-kutu');
         if (ck) { ck.hidden = !(o.cikis && o.cikis <= bugun()); if (!ck.hidden && $('#kn-ciktimi').checked) o.cikti = o.cikis; }
         var g = konGece(o), top = g * o.ucret, kal = Math.max(0, top - o.alinan), acik = !o.cikti && !o.cikis;
-        $('#kn-hesap').innerHTML = '<dl class="kv"><dt>Gece</dt><dd>' + g + (acik || (!o.cikti && o.cikis && o.cikis < bugun()) ? ' <small class="muted">(bugüne kadar)</small>' : '') + '</dd><dt>Toplam</dt><dd><b>' + TL(top) + '</b></dd>' +
-          '<dt>Kalan</dt><dd style="color:' + (kal ? 'var(--bad)' : 'var(--ok)') + '">' + (kal ? TL(kal) : 'Yok') + '</dd></dl>' +
+        $('#kn-hesap').innerHTML = '<dl class="kv"><dt>🌙 Gece</dt><dd>' + g + (acik || (!o.cikti && o.cikis && o.cikis < bugun()) ? ' <small class="muted">(bugüne kadar)</small>' : '') + '</dd><dt>💰 Toplam</dt><dd><b>' + TL(top) + '</b></dd>' +
+          '<dt>⏳ Kalan</dt><dd style="color:' + (kal ? 'var(--bad)' : 'var(--ok)') + '">' + (kal ? TL(kal) : 'Yok') + '</dd></dl>' +
           (o.giris && o.cikis && o.cikis <= o.giris ? '<p class="note warn">Çıkış, girişten sonra olmalı.</p>' : '');
       }
       ['kn-giris', 'kn-cikis', 'kn-cikti', 'kn-ciktimi', 'kn-ucret', 'kn-alinan'].forEach(function (i) { var e = document.getElementById(i); if (e) e.addEventListener('input', hesapla); });
@@ -3736,6 +3759,25 @@ Object.assign(EYLEM, {
     kaydet(); if (YIGIN.length) sayfaKapat(); yenile();
     var kal = konKalan(k);
     toast('Daire ' + k.daire + ' çıkış yaptı · ' + konGece(k) + ' gece = ' + TL(konToplam(k)) + (kal ? ', kalan ' + TL(kal) : ''), function () { k.cikti = onceki; kaydet(); yenile(); toast('Geri alındı'); });
+  },
+  'kon-odeme': function (el) {
+    var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
+    sayfaAc({
+      baslik: function () { return 'Ödeme al · Daire ' + k.daire; },
+      ciz: function () {
+        return '<div class="form"><dl class="kv"><dt>👤 Misafir</dt><dd>' + esc(k.ad || 'Misafir') + '</dd><dt>🌙 Toplam</dt><dd>' + konGece(k) + ' gece = <b>' + TL(konToplam(k)) + '</b></dd>' +
+          '<dt>✅ Alınan</dt><dd style="color:var(--ok)">' + TL(k.alinan || 0) + '</dd><dt>⏳ Kalan</dt><dd style="color:var(--bad)"><b>' + TL(konKalan(k)) + '</b></dd></dl>' +
+          '<div class="field"><label for="ko-tutar">Alınan tutar (₺)</label><input id="ko-tutar" inputmode="decimal" value="' + konKalan(k) + '"></div>' +
+          '<button type="button" class="btn ok block" data-act="kon-odeme-kaydet" data-k="' + k.id + '">💵 Kaydet</button></div>';
+      }
+    });
+  },
+  'kon-odeme-kaydet': function (el) {
+    var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
+    var t = sayi($('#ko-tutar').value); if (!(t > 0)) { toast('Tutarı girin'); return; }
+    var onceki = +k.alinan || 0;
+    k.alinan = onceki + t; kaydet(); sayfaKapat(); yenile();
+    toast('Daire ' + k.daire + ' · ' + TL(t) + ' alındı' + (konKalan(k) ? ', kalan ' + TL(konKalan(k)) : ''), function () { k.alinan = onceki; kaydet(); yenile(); toast('Geri alındı'); });
   },
   'kon-duzenle': function (el) { konFormu(el.dataset.k); },
   'kon-kaydet': function (el) { konKaydet(el.dataset.k || null); },
