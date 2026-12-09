@@ -3653,7 +3653,7 @@ function konFormu(kid) {
         alan('kn-tel', 'Telefon', x.tel, ' type="tel"') +
         '<div class="grid2">' + alan('kn-giris', 'Giriş', x.giris, ' type="date"') + alan('kn-cikis', 'Planlanan çıkış', x.cikis, ' type="date"') + '</div>' +
         '<p class="note">Çıkış belli değilse boş bırakın; geceler, çıkış yapılana kadar her gün kendiliğinden artar.</p>' +
-        (k && k.cikti ? alan('kn-cikti', 'Çıktığı gün', k.cikti, ' type="date"') : '') +
+        (k && k.cikti ? alan('kn-cikti', 'Çıktığı gün', k.cikti, ' type="date"') : '<label class="check kutu" id="kn-ciktimi-kutu" hidden><input id="kn-ciktimi" type="checkbox" checked> Misafir bu tarihte çıktı (geçmiş kayıt)</label>') +
         (k && !k.cikti && konDurum(k) === 'dolu' ? '<button type="button" class="btn ok block" data-act="kon-cikti" data-k="' + k.id + '">Çıkış yaptı (bugün)</button>' : '') +
         '<div class="grid2">' + alan('kn-ucret', 'Günlük ücret (₺)', x.ucret, ' inputmode="decimal"') + alan('kn-alinan', 'Alınan (₺)', x.alinan, ' inputmode="decimal"') + '</div>' +
         '<section class="card kn-hesap" id="kn-hesap"></section>' +
@@ -3666,12 +3666,14 @@ function konFormu(kid) {
       function hesapla() {
         var ct = document.getElementById('kn-cikti');
         var o = { giris: $('#kn-giris').value, cikis: $('#kn-cikis').value, cikti: ct ? ct.value : '', ucret: sayi($('#kn-ucret').value), alinan: sayi($('#kn-alinan').value) };
+        var ck = document.getElementById('kn-ciktimi-kutu');
+        if (ck) { ck.hidden = !(o.cikis && o.cikis <= bugun()); if (!ck.hidden && $('#kn-ciktimi').checked) o.cikti = o.cikis; }
         var g = konGece(o), top = g * o.ucret, kal = Math.max(0, top - o.alinan), acik = !o.cikti && !o.cikis;
         $('#kn-hesap').innerHTML = '<dl class="kv"><dt>Gece</dt><dd>' + g + (acik || (!o.cikti && o.cikis && o.cikis < bugun()) ? ' <small class="muted">(bugüne kadar)</small>' : '') + '</dd><dt>Toplam</dt><dd><b>' + TL(top) + '</b></dd>' +
           '<dt>Kalan</dt><dd style="color:' + (kal ? 'var(--bad)' : 'var(--ok)') + '">' + (kal ? TL(kal) : 'Yok') + '</dd></dl>' +
           (o.giris && o.cikis && o.cikis <= o.giris ? '<p class="note warn">Çıkış, girişten sonra olmalı.</p>' : '');
       }
-      ['kn-giris', 'kn-cikis', 'kn-cikti', 'kn-ucret', 'kn-alinan'].forEach(function (i) { var e = document.getElementById(i); if (e) e.addEventListener('input', hesapla); });
+      ['kn-giris', 'kn-cikis', 'kn-cikti', 'kn-ciktimi', 'kn-ucret', 'kn-alinan'].forEach(function (i) { var e = document.getElementById(i); if (e) e.addEventListener('input', hesapla); });
       hesapla();
     }
   });
@@ -3680,6 +3682,8 @@ function konKaydet(kid) {
   var daire = $('#kn-daire').value.trim(), giris = $('#kn-giris').value, cikis = $('#kn-cikis').value, ucret = sayi($('#kn-ucret').value);
   if (!daire) { toast('Hangi daire olduğunu yazın'); return; }
   var ctEl = document.getElementById('kn-cikti'), cikti = ctEl ? ctEl.value : '';
+  var ckEl = document.getElementById('kn-ciktimi');
+  if (!ctEl && ckEl && ckEl.checked && cikis && cikis <= bugun()) cikti = cikis;
   if (!giris) { toast('Giriş tarihini girin'); return; }
   if (cikis && cikis <= giris) { toast('Çıkış, girişten sonra olmalı'); return; }
   if (cikti && cikti < giris) { toast('Çıktığı gün, girişten önce olamaz'); return; }
