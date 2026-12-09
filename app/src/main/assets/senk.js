@@ -102,7 +102,27 @@ function fsIstek(method, url, govde) {
 function genelVeri() {
   var a = Object.assign({}, DB.ayarlar);
   delete a.bildirimGoruldu;
-  return { ayarlar: a, komur: DB.komur, taksitler: DB.taksitler, giderler: DB.giderler || [], konaklamalar: DB.konaklamalar || [] };
+  return { ayarlar: a, komur: DB.komur, taksitler: DB.taksitler, giderler: DB.giderler || [], konaklamalar: DB.konaklamalar || [],
+    konSilinen: DB.konSilinen || [], giderSilinen: DB.giderSilinen || [] };
+}
+/* Ortak belgedeki listeler kayıt kayıt birleştirilir: başka telefonun eski hali buradaki kayıtları silemez.
+   Aynı kayıt iki yerde değiştiyse `deg` damgası yeni olan kalır; silinenler kimlik listesiyle taşınır. */
+function listeBirlestir(yerel, uzak, silinen) {
+  var sil = {}, m = {}, sira = [];
+  silinen.forEach(function (id) { sil[id] = 1; });
+  (uzak || []).forEach(function (x) { if (x && x.id && !sil[x.id]) { m[x.id] = x; sira.push(x.id); } });
+  var ekledi = false;
+  (yerel || []).forEach(function (x) {
+    if (!x || !x.id || sil[x.id]) return;
+    var u = m[x.id];
+    if (!u) { m[x.id] = x; sira.push(x.id); ekledi = true; }
+    else if ((x.deg || '') > (u.deg || '')) { m[x.id] = x; ekledi = true; }
+  });
+  return { liste: sira.map(function (id) { return m[id]; }), farkli: ekledi };
+}
+function kimlikBirlesim(a, b) {
+  var g = {}; (a || []).concat(b || []).forEach(function (id) { g[id] = 1; });
+  return Object.keys(g);
 }
 function yerelHarita() {
   var m = { genel: {} }, e = (oturum() || {}).email || '';
@@ -178,9 +198,13 @@ function uygula(kol, belgeler) {
       var gor = DB.ayarlar.bildirimGoruldu;
       DB.ayarlar = Object.assign(bosVeri().ayarlar, g.ayarlar || {}, { bildirimGoruldu: gor });
       DB.komur = g.komur || []; DB.taksitler = g.taksitler || [];
-      if (Array.isArray(g.konaklamalar)) DB.konaklamalar = g.konaklamalar;
-      if (Array.isArray(g.giderler)) DB.giderler = g.giderler; /* eski sürümün yazdığı kayıtta gider yoksa yerel giderler korunur */
-      y.genel[b.id] = JSON.stringify(genelVeri());
+      DB.konSilinen = kimlikBirlesim(DB.konSilinen, g.konSilinen);
+      DB.giderSilinen = kimlikBirlesim(DB.giderSilinen, g.giderSilinen);
+      var kb = listeBirlestir(DB.konaklamalar, Array.isArray(g.konaklamalar) ? g.konaklamalar : [], DB.konSilinen);
+      var gb = listeBirlestir(DB.giderler, Array.isArray(g.giderler) ? g.giderler : [], DB.giderSilinen);
+      DB.konaklamalar = kb.liste; DB.giderler = gb.liste;
+      /* Buradaki kayıtlar sunucuda eksikse yansı sunucunun hali kalır → bir sonraki gönderimde geri yazılır */
+      y.genel[b.id] = (kb.farkli || gb.farkli || !Array.isArray(g.konaklamalar)) ? b.json : JSON.stringify(genelVeri());
       return;
     }
     var liste = DB[kol] || (DB[kol] = []), i = -1;

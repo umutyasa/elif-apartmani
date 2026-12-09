@@ -50,6 +50,8 @@ function normalize(o) {
   if (!Array.isArray(d.notlar)) d.notlar = [];
   if (!Array.isArray(d.silinenler)) d.silinenler = [];
   if (!Array.isArray(d.giderler)) d.giderler = [];
+  if (!Array.isArray(d.konSilinen)) d.konSilinen = [];
+  if (!Array.isArray(d.giderSilinen)) d.giderSilinen = [];
   if (!Array.isArray(d.konaklamalar)) d.konaklamalar = [];
   d.konaklamalar.forEach(function (k) { if (!('cikti' in k)) k.cikti = k.cikis && k.cikis < bugun() ? k.cikis : ''; });
   d.daireler.forEach(function (x) {
@@ -2463,6 +2465,7 @@ function giderKaydet(id) {
   if (!(tutar > 0)) { toast('Tutarı girin'); return; }
   var veri = { kat: S.gdKat || 'diger', tutar: tutar, tarih: tarih, aciklama: $('#gd-aciklama').value.trim() };
   var g = id ? DB.giderler.filter(function (x) { return x.id === id; })[0] : null;
+  degDamga(veri);
   if (g) Object.assign(g, veri);
   else DB.giderler.push(Object.assign({ id: yeniId(), kim: kimdir(), kayit: new Date().toISOString() }, veri));
   kaydet(); sayfaKapat(); yenile(); toast('Gider kaydedildi');
@@ -2527,6 +2530,7 @@ Object.assign(EYLEM, {
     var id = el.dataset.id;
     onayla('Bu gider silinecek.', 'Sil', function () {
       DB.giderler = DB.giderler.filter(function (g) { return g.id !== id; });
+      DB.giderSilinen = (DB.giderSilinen || []).concat([id]);
       kaydet(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi');
     });
   },
@@ -3596,6 +3600,8 @@ Object.assign(EYLEM, {
 
 /* ---------- Günübirlik: ayrı sekme, kendi listesi (DB.konaklamalar, ortak `genel` belgesinde eşitlenir) ---------- */
 /* cikis = planlanan çıkış (boş olabilir), cikti = gerçekten çıktığı gün. Çıkmayan misafirin geceleri bugüne kadar işler. */
+/* Eşitlemede kayıt kayıt birleştirme için: her değişiklikte `deg` damgası, silinende kimlik listesi */
+function degDamga(o) { o.deg = new Date().toISOString(); return o; }
 function konBitis(k) {
   var b = bugun();
   if (k.cikti) return k.cikti;
@@ -3764,6 +3770,7 @@ function konKaydet(kid) {
   if (cakisan) { toast('Daire ' + daire + ' bu tarihlerde dolu: ' + (cakisan.ad || 'misafir') + (konDurum(cakisan) === 'dolu' ? ' hâlâ kalıyor' : ' (' + tarihAdi(cakisan.giris, false) + ' – ' + tarihAdi(cakisan.cikti || cakisan.cikis, false) + ')')); return; }
   var veri = { daire: daire, ad: $('#kn-ad').value.trim(), tel: $('#kn-tel').value.trim(), giris: giris, cikis: cikis, cikti: cikti, ucret: ucret, alinan: sayi($('#kn-alinan').value) || 0, not: $('#kn-not').value.trim() };
   var k = kid ? DB.konaklamalar.filter(function (x) { return x.id === kid; })[0] : null;
+  degDamga(veri);
   if (k) Object.assign(k, veri);
   else DB.konaklamalar.push(Object.assign({ id: yeniId(), kim: kimdir(), kayit: new Date().toISOString() }, veri));
   kaydet(); sayfaKapat(); yenile(); toast('Konaklama kaydedildi');
@@ -3773,10 +3780,10 @@ Object.assign(EYLEM, {
   'kon-cikti': function (el) {
     var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
     var onceki = k.cikti || '';
-    k.cikti = bugun() > k.giris ? bugun() : gunEkle(k.giris, 1);
+    k.cikti = bugun() > k.giris ? bugun() : gunEkle(k.giris, 1); degDamga(k);
     kaydet(); if (YIGIN.length && YIGIN[YIGIN.length - 1].konForm) sayfaKapat(); yenile();
     var kal = konKalan(k);
-    toast('Daire ' + k.daire + ' çıkış yaptı · ' + konGece(k) + ' gece = ' + TL(konToplam(k)) + (kal ? ', kalan ' + TL(kal) : ''), function () { k.cikti = onceki; kaydet(); yenile(); toast('Geri alındı'); });
+    toast('Daire ' + k.daire + ' çıkış yaptı · ' + konGece(k) + ' gece = ' + TL(konToplam(k)) + (kal ? ', kalan ' + TL(kal) : ''), function () { k.cikti = onceki; degDamga(k); kaydet(); yenile(); toast('Geri alındı'); });
   },
   'kon-odeme': function (el) {
     var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
@@ -3794,8 +3801,8 @@ Object.assign(EYLEM, {
     var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
     var t = sayi($('#ko-tutar').value); if (!(t > 0)) { toast('Tutarı girin'); return; }
     var onceki = +k.alinan || 0;
-    k.alinan = onceki + t; kaydet(); sayfaKapat(); yenile();
-    toast('Daire ' + k.daire + ' · ' + TL(t) + ' alındı' + (konKalan(k) ? ', kalan ' + TL(konKalan(k)) : ''), function () { k.alinan = onceki; kaydet(); yenile(); toast('Geri alındı'); });
+    k.alinan = onceki + t; degDamga(k); kaydet(); sayfaKapat(); yenile();
+    toast('Daire ' + k.daire + ' · ' + TL(t) + ' alındı' + (konKalan(k) ? ', kalan ' + TL(konKalan(k)) : ''), function () { k.alinan = onceki; degDamga(k); kaydet(); yenile(); toast('Geri alındı'); });
   },
   'kon-liste': function (el) { konListeSayfasi(el.dataset.tip, el.dataset.kap); },
   'kon-git': function (el) { var e = document.getElementById(el.dataset.hedef); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
@@ -3805,6 +3812,7 @@ Object.assign(EYLEM, {
     var kid = el.dataset.k;
     onayla('Bu konaklama kaydı silinecek.', 'Sil', function () {
       DB.konaklamalar = (DB.konaklamalar || []).filter(function (x) { return x.id !== kid; });
+      DB.konSilinen = (DB.konSilinen || []).concat([kid]);
       kaydet(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi');
     });
   },
