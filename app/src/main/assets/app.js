@@ -3797,7 +3797,7 @@ function konGeceKap(k, kap) {
   if (b > ks) b = ks;
   return a < b ? gunFark(a, b) : 0;
 }
-function konKazanc(k, kap) { return konGeceKap(k, kap) * (+k.ucret || 0); }
+function konKazanc(k, kap) { return konGece(k) * (+k.ucret || 0); }
 function konAlinan(k, kap) {
   var al = +k.alinan || 0; if (!al || !k.giris) return 0;
   var g = konGece(k), son = g ? gunEkle(k.giris, g - 1) : k.giris, kb = kapBas(kap), ks = kapSon(kap);
