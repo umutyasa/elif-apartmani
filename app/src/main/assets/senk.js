@@ -314,3 +314,5 @@ function kisaKim(e) {
 setInterval(function () {
   if (senkAcik() && !(typeof document !== 'undefined' && document.hidden)) esitle('periyot');
 }, 30000);
+
+/* prova */ function provaKisi(x) { x.kiraci = 'Uydurma Deneme Kişisi'; }
