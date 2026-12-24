@@ -82,6 +82,13 @@ main {
 .counts b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .note { font-size: 14px; color: var(--muted); margin: 0; }
 .note.warn { color: var(--warn); }
+/* Kaydetmeden önce uyarı ve form içi soru */
+.uyari-kutu { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 12px; background: var(--warn-soft); color: var(--ink); border: 1px solid var(--warn); font-size: 15px; }
+.uyari-kutu svg { flex: none; width: 22px; height: 22px; color: var(--warn); }
+.uyari-kutu p { margin: 0; } .uyari-kutu p + p { margin-top: 6px; }
+.soru-kutu { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--accent-soft); }
+.soru-kutu[hidden] { display: none; }
+.soru-kutu .note { color: var(--ink); }
 .empty { text-align: center; color: var(--muted); padding: 10px 6px; font-size: 15px; margin: 0; }
 
 /* Listeler */
@@ -329,6 +336,7 @@ details.note summary { font-weight: 600; color: var(--accent); cursor: pointer; 
 .is-satir.yapildi .row-title { text-decoration: line-through; color: var(--muted); }
 .is-metin { border: 0; background: none; text-align: left; padding: 0; min-width: 0; flex: 1; }
 .is-metin .row-title { white-space: normal; }
+.row-title.sar { white-space: normal; }
 
 /* ---------- Simgeler ve düzen ---------- */
 .card-title { display: flex; align-items: center; gap: 8px; }
@@ -806,12 +814,14 @@ button.gb-cip { border: 0; font-family: inherit; cursor: pointer; }
 .gb-tutar { flex: none; text-align: right; display: flex; flex-direction: column; }
 .gb-tutar b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gb-tutar small { font-size: 12px; color: var(--ok); white-space: nowrap; }
-.gb-eylem { display: flex; gap: 8px; padding: 0 10px 10px; }
-.gb-eylem .btn { flex: 1 1 0; min-width: 0; padding: 8px 6px; white-space: nowrap; }
+.gb-eylem { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 10px 10px; }
+.gb-eylem .btn { flex: 1 1 auto; padding: 8px 6px; font-size: 14px; white-space: nowrap; }
+.gb-pay { font-size: 14px; color: var(--muted); }
 body .gb-kart .gb-eylem .btn.gb-odeme.gb-odeme { background: var(--ok); color: #fff; border: 0; }
 body .gb-kart .gb-eylem .btn.gb-cik.gb-cik { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 body .gb-kart .gb-eylem .btn.gb-wa.gb-wa { background: var(--surface); color: #1a9e55; border: 1px solid var(--line); }
 body.buyuk .gb-kutular { grid-template-columns: 1fr; }
+@media (max-width: 350px) { .gb-kutular { grid-template-columns: 1fr; } }
 body.buyuk .gb-ust { flex-wrap: wrap; }
 body.buyuk .gb-tutar { width: 100%; flex-direction: row; justify-content: space-between; align-items: baseline; }
 body.buyuk .gb-orta { flex-basis: calc(100% - 60px); }

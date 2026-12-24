@@ -1,31 +1,102 @@
 name: APK derle
 
+# Sıra: denemeler → hepsi geçerse APK ve ekran dosyaları → yeni sürüm. Bir deneme kalırsa sürüm çıkmaz.
+# Yalnız belge ya da deneme dosyası değişince denemeler çalışır, sürüm çıkmaz. deneme/... dallarında hiç sürüm çıkmaz.
+# Geri dönüş: Actions → "APK derle" → Run workflow → "geri" kutusuna eski sürüm numarası. O sürümün kodu yeni numarayla yayınlanır.
 on:
   push:
-    branches: [main]
+    branches: [main, 'deneme/**']
   workflow_dispatch:
+    inputs:
+      geri:
+        description: 'Geri dönülecek sürüm numarası (örn. 55); boşsa güncel kod yayınlanır'
+        required: false
+        default: ''
+      prova:
+        description: 'Prova: telefonlara gitmeyen ön sürüm'
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  denemeler:
+    if: ${{ !inputs.geri }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      yayin: ${{ steps.degisen.outputs.yayin }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - name: Uygulama dosyası değişti mi?
+        id: degisen
+        env:
+          ONCE: ${{ github.event.before }}
+        run: |
+          yayin=evet
+          if [ "$GITHUB_EVENT_NAME" = push ] && git cat-file -e "$ONCE^{commit}" 2>/dev/null; then
+            git diff --name-only "$ONCE" "$GITHUB_SHA" | tee degisen.txt
+            grep -qE '^(app/|keystore/|native_api\.txt|build\.gradle|settings\.gradle|gradle\.properties)' degisen.txt || yayin=hayir
+          fi
+          echo "yayin=$yayin" >> "$GITHUB_OUTPUT"
+
+      - name: Kişisel veri taraması
+        run: python3 test/kisisel_veri.py
+
+      - name: Deneme tarayıcısını kur
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-roboto > /dev/null
+          python3 -m pip install --quiet --break-system-packages -r test/requirements.txt
+          python3 -m playwright install --with-deps chromium
+
+      - name: Yayındaki sürümü indir
+        run: |
+          mkdir -p "$RUNNER_TEMP/eski"
+          for f in index.html app.js app.css senk.js; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/eski/$f" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$f"
+          done
+
+      - name: Hesap, eşitleme ve ekran denemeleri
+        run: ESKI="$RUNNER_TEMP/eski" python3 test/calistir.py
+
+  yayin:
+    needs: denemeler
+    if: ${{ !cancelled() && (inputs.geri || (needs.denemeler.result == 'success' && needs.denemeler.outputs.yayin == 'evet' && github.ref == 'refs/heads/main')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency: yayin
+    permissions:
+      contents: write
+    steps:
+      - name: Geri dönüş numarasını denetle
+        if: ${{ inputs.geri }}
+        env:
+          GERI: ${{ inputs.geri }}
+        run: |
+          [[ "$GERI" =~ ^[0-9]+$ ]] || { echo "Yalnız sürüm numarası yazın, örn. 55"; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.geri && format('refs/tags/v{0}', inputs.geri) || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.7'
 
       - name: Ekran sürümünü yaz
         run: |
-          printf '{"surum": %s, "native": %s}\n' "${{ github.run_number }}" "$(cat native_api.txt)" > app/src/main/assets/web.json
+          printf '{"surum": %s, "native": %s}\n' "$GITHUB_RUN_NUMBER" "$(cat native_api.txt)" > app/src/main/assets/web.json
           cat app/src/main/assets/web.json
 
       - name: APK derle
@@ -35,11 +106,14 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk ElifApartmani.apk
 
       - name: Sürüm yayınla
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: v${{ github.run_number }}
-          name: Sürüm 1.0.${{ github.run_number }}
-          body: ${{ github.event.head_commit.message }}
+          tag_name: ${{ inputs.prova && 'prova-' || 'v' }}${{ github.run_number }}
+          name: ${{ inputs.prova && 'Prova' || 'Sürüm' }} 1.0.${{ github.run_number }}
+          body: ${{ inputs.geri && format('{0}. sürümün kodu yeniden yayınlandı', inputs.geri) || github.event.head_commit.message }}
+          prerelease: ${{ inputs.prova || false }}
+          make_latest: ${{ inputs.prova && 'false' || 'true' }}
+          fail_on_unmatched_files: true
           files: |
             ElifApartmani.apk
             app/src/main/assets/web.json
@@ -47,4 +121,3 @@ jobs:
             app/src/main/assets/app.js
             app/src/main/assets/app.css
             app/src/main/assets/senk.js
-          make_latest: true

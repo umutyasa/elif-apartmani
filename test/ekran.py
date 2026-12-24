@@ -1,0 +1,82 @@
+"""Ekran taraması: her menü ve alt sayfa açılıyor mu, yana taşıyor mu, düğme yazısı kesiliyor mu, girilen metin kod olarak çalışıyor mu."""
+from sunucu import Sunucu, Telefon
+from veri import apartman
+
+SEKMELER = ['ozet', 'daireler', 'gunluk', 'komur', 'gecmis', 'ayarlar']
+# Alt sayfa adı → açan komut (id: dolu daire, bos: boş daire)
+SAYFALAR = [
+    ('Daire', "daireSayfasi(id)"), ('Boş daire', "daireSayfasi(bos)"), ('Daire düzenle', "daireFormu(id)"), ('Yeni daire', "daireFormu(null)"), ('Yeni kiracı', "daireFormu(bos,true)"),
+    ('Kiracı çıkışı', "kiraciCikisSayfasi(id)"), ('Ödeme gir', "odemeFormu({daireId:id})"), ('Ödemeyi düzenle', "odemeFormu({id:DB.odemeler[0].id})"), ('Toplu giriş', "topluSayfasi(id)"),
+    ('Kira artışı', "artisSayfasi(id)"), ('Artış mesajı', "artisMesajSayfasi(id)"), ('Hesap dökümü', "dokumSayfasi(id)"), ('Teslim formu', "teslimFormu(id,'giris')"), ('Teslim kaydı', "teslimSayfasi('d02','t1')"),
+    ('Sözleşme', "sozlesmeSayfasi(id)"), ('Sözleşme önizleme', "sozlesmeSayfasi(id);EYLEM['sozlesme-onizle']({dataset:{id:id}})"), ('İlan', "ilanSayfasi(bos)"), ('Kömür fiyatı', "komurAyarSayfasi()"),
+    ('Kömür hesaplama', "komurHesapSayfasi()"), ('Daire kömürü', "komurKgSayfasi(id)"), ('Abonelikler', "abonelikSayfasi()"), ('Arıza ve işler', "islerSayfasi()"), ('Arıza düzenle', "isFormu(DB.notlar[0].id)"),
+    ('Silinenler', "silinenlerSayfasi()"), ('Rapor', "raporSayfasi()"), ('Giderler', "giderlerSayfasi()"), ('Gider ekle', "giderFormu(null)"), ('Sırayla hatırlat', "hatirlatSayfasi()"),
+    ('Ödeme işaretle', "odemeIsaretSayfasi([id])"), ('Gelen bildirimler', "S.bSekme='gelen';bildirimSayfasi()"), ('Yaklaşan bildirimler', "bildirimSayfasi();S.bSekme='yaklasan';sayfaCiz()"),
+    ('Rehber', "yardimSayfasi()"), ('Öğretici', "ogreticiSayfasi()"), ('Metinden yükle', "metinSayfasi()"), ('Yeni konaklama', "konFormu(null)"), ('Konaklama düzenle', "konFormu('k1')"),
+    ('Alınmayan listesi', "konListeSayfasi('kalan','2026-12')"), ('Kazanılan listesi (yıl)', "konListeSayfasi('kaz','2026')"), ('Konaklama ödemesi', "EYLEM['kon-odeme']({dataset:{k:'k0'}})"),
+    ('Kira sorusu açık', "daireFormu(id);var e=document.getElementById('d-kira');e.value='99.999';e.dispatchEvent(new Event('input',{bubbles:true}))"),
+    ('Ödeme uyarısı', "var o=DB.odemeler[0];odemeFormu({daireId:o.daireId,tur:o.tur,ay:o.donem});document.getElementById('o-tutar').value='1.234.567';odemeKaydet()"),
+    ('Onay', "onayla('Bu ödeme kaydı silinecek.','Ödemeyi sil',function(){})"),
+]
+EKRANLAR = [('360 açık', 360, 740, 'acik', '1'), ('360 koyu', 360, 740, 'koyu', '1'), ('360 büyük yazı', 360, 740, 'acik', '1.24'), ('320', 320, 640, 'acik', '1'), ('412', 412, 900, 'acik', '1.12'), ('yatay', 740, 360, 'acik', '1')]
+OLC = """(kapsam)=>{var B=kapsam==='sheet'?document.getElementById('sheet-body'):document.getElementById('main'),W=innerWidth;if(kapsam==='sheet'&&document.getElementById('sheet').hidden)return ['sayfa açılmadı'];
+ var g=e=>{var r=e.getBoundingClientRect();return r.width>0&&r.height>0},l=[];
+ if(B.scrollWidth>B.clientWidth+2)l.push('yana kayıyor '+(B.scrollWidth-B.clientWidth)+' px');
+ [...B.querySelectorAll('*')].forEach(e=>{if(!e.children.length&&g(e)&&e.getBoundingClientRect().right>W+2&&!e.closest('.filters,.scroll-x')&&(e.textContent.trim()||/INPUT|SELECT|TEXTAREA/.test(e.tagName)))l.push('taşan: '+(e.textContent.trim()||e.id).slice(0,24))});
+ [...B.querySelectorAll('button,a.btn')].forEach(e=>{if(g(e)&&e.scrollWidth>e.clientWidth+2)l.push('yazısı kesilen düğme: '+e.textContent.trim().slice(0,24))});
+ [...B.querySelectorAll('*')].forEach(e=>{if(!e.children.length&&g(e)&&/₺/.test(e.textContent)&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflow!=='visible'&&!/INPUT|TEXTAREA/.test(e.tagName))l.push('kesilen tutar: '+e.textContent.trim().slice(0,24))});
+ return [...new Set(l)].slice(0,4)}"""
+
+
+async def tara(tarayici, yaz):
+    """Bütün sayfaları bütün ekranlarda açar; bulunan sorunları döndürür."""
+    sorunlar, n = [], 0
+    v = apartman()
+    for ad, w, h, tema, yazi in EKRANLAR:
+        t = await Telefon(ad, Sunucu()).ac(tarayici, v, w=w, h=h, ayar={'elif-tema': tema, 'elif-yazi': yazi})
+        await t.js("window.id='d02';window.bos='d04'")
+        for s in SEKMELER:
+            await t.js("YIGIN=[];sayfaCiz();S.tab='%s';ciz()" % s)
+            n += 1
+            sorunlar += ['%s · %s: %s' % (ad, s, x) for x in await t.pg.evaluate(OLC, 'main')]
+        await t.js("S.tab='ozet';ciz()")
+        for s, k in SAYFALAR:
+            n += 1
+            try:
+                await t.js("YIGIN=[];sayfaCiz();(()=>{%s})()" % k)
+            except Exception as e:
+                sorunlar.append('%s · %s: açılmadı (%s)' % (ad, s, str(e).split('\n')[0][:120]))
+                continue
+            await t.bekle(30)
+            sorunlar += ['%s · %s: %s' % (ad, s, x) for x in await t.pg.evaluate(OLC, 'sheet')]
+        sorunlar += ['%s · sayfa hatası: %s' % (ad, x) for x in t.hatalar]
+        await t.ctx.close()
+    yaz('%d sayfa görünümü tarandı' % n)
+    return sorunlar
+
+
+ZARARLI = '"><img src=x onerror="window.__calisti=1">'
+YAZI_ALANLARI = ('kiraci', 'ad', 'not', 'kiraciNot', 'telefon', 'tel', 'aciklama', 'metin', 'elkAbone', 'suAbone', 'no', 'daire', 'kim', 'sekil')
+
+
+def zehirle(x, anahtar=''):
+    if isinstance(x, dict):
+        return {k: zehirle(v, k) for k, v in x.items()}
+    if isinstance(x, list):
+        return [zehirle(v, anahtar) for v in x]
+    return x + ZARARLI if isinstance(x, str) and anahtar in YAZI_ALANLARI else x
+
+
+async def kod_calisiyor_mu(tarayici):
+    """Ad, not, telefon gibi alanlara yazılan metin hiçbir sayfada kod olarak çalışmamalı."""
+    t = await Telefon('zararlı metin', Sunucu()).ac(tarayici, zehirle(apartman()))
+    await t.js("window.id='d02';window.bos='d04'")
+    for s in SEKMELER:
+        await t.js("YIGIN=[];sayfaCiz();S.tab='%s';ciz()" % s)
+    for _, k in SAYFALAR:
+        await t.js("YIGIN=[];sayfaCiz();try{(()=>{%s})()}catch(e){}" % k)
+        await t.bekle(10)
+    await t.bekle(200)
+    r = await t.js("window.__calisti||0")
+    await t.ctx.close()
+    return bool(r)
