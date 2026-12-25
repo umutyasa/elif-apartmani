@@ -296,6 +296,28 @@ async def _(o):
     esit(await t.js("DB.odemeler.slice(-1)[0].donem"), '2026-12', 'dönem')
 
 
+@deneme('Apartman resminde her daire doğru renkte, dokununca açılıyor')
+async def _(o):
+    v = ornek()
+    v['daireler'][3].update(bos=True, kiraci='')
+    v['daireler'][4].update(ortak=True, kiraci='')
+    v['odemeler'] += [odeme('ek1', 'd01', 'kira', '2026-12', 10000, '2026-12-15'), odeme('ek2', 'd01', 'aidat', '2026-12', 1300, '2026-12-15')]
+    t = await o.tel(v)
+    await t.js("S.tab='ozet';S.ay='2026-12';ciz()")
+    esit(await t.js("[...document.querySelectorAll('.pencere')].map(e=>e.className.split(' ')[1]+' '+e.textContent)"),
+         ['p-odendi 1', 'p-gecikti 2', 'p-gecikti 3', 'p-yok 4', 'p-ortak 5'], 'pencereler')
+    await tikla(t, 'daire-ac', '.cephe')
+    esit(await t.js("document.getElementById('sheet-title').textContent"), 'Daire 1', 'açılan sayfa')
+
+
+@deneme('Emoji resme çevrilince yazı ve alanlar bozulmuyor')
+async def _(o):
+    t = await o.tel()
+    esit(await t.js('''(()=>{var d=document.createElement('div');d.innerHTML=resimli('<b title="🏠 ev">🌙 2 gece</b><input value="💰 5"><option>✅ x</option>');
+        return [d.textContent,d.querySelector('b').title,d.querySelector('input').value,d.querySelectorAll('.e3').length]})()'''), ['🌙 2 gece✅ x', '🏠 ev', '💰 5', 1], 'emoji')
+    esit(await t.js("[...new Set([...Object.keys(BILDIRIM_EMOJI).map(k=>BILDIRIM_EMOJI[k])].map(e=>resimli(e).startsWith('<i')))].join()"), 'true', 'resmi olmayan emoji')
+
+
 @deneme('Gider ve konaklamada olağan dışı tutar uyarıyor')
 async def _(o):
     v = ornek()

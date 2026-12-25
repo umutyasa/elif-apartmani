@@ -448,7 +448,8 @@ function toast(msg, geriAl, ek) {
   if (typeof document === 'undefined') return;
   var t = $('#toast');
   toastGeriAl = geriAl || null; toastEk = ek || null;
-  t.innerHTML = '<span>' + esc(msg) + '</span>' + (ek ? '<button type="button" class="toast-btn ek" data-act="toast-ek">' + esc(ek.metin) + '</button>' : '') +
+  var tamam = /(edildi|alındı|silindi|yapıldı|yüklendi|gönderildi|güncellendi|getirildi|ödendi|eklendi|kopyalandı)(?=$|[\s.,:])/.test(msg);
+  t.innerHTML = '<i class="toast-ik' + (tamam ? ' iyi' : '') + '">' + ikon(tamam ? 'onay' : 'unlem', 'ik') + '</i><span>' + esc(msg) + '</span>' + (ek ? '<button type="button" class="toast-btn ek" data-act="toast-ek">' + esc(ek.metin) + '</button>' : '') +
     (geriAl ? '<button type="button" class="toast-btn" data-act="geri-al">Geri al</button>' : '');
   t.hidden = false;
   clearTimeout(toastZamani);
@@ -492,6 +493,36 @@ function ikon(ad, sinif) {
 var BASLIK_RENK = { artis: 'mor', kilit: 'sari', alev: 'turuncu', uyari: 'kirmizi', onay: 'yesil', arac: 'gri', kalem: 'gri', saat: 'gri', bilgi: 'turuncu', kaydet: 'yesil', bulut: 'mavi', zil: 'mavi', anahtar: 'yesil' };
 function baslik(ad, metin) { return '<h2 class="card-title"><span class="ct-kutu ck-' + (BASLIK_RENK[ad] || 'mavi') + '">' + ikon(ad, 'ct-ik') + '</span><span>' + metin + '</span></h2>'; }
 var CHIP_IK = { odendi: 'onay', gecikti: 'unlem', kismi: 'yarim', bekliyor: 'saat' };
+/* Emojiler her telefonda başka çizilir; ekranda üç boyutlu resimleriyle gösterilir. Emojinin kendisi yazıda kalır (kopyalama, ekran okuyucu).
+   Listeyi ve resimleri araclar/gorsel.py yazar; bildirim, WhatsApp ve paylaşılan metinler yazı olarak gider. */
+var RESIMLI = '1f319 1f3e0 1f3e2 1f3e8 1f44d 1f464 1f4ac 1f4b0 1f4b2 1f4b5 1f4c4 1f4c5 1f4c6 1f4c8 1f4ca 1f4dd 1f4de 1f510 1f525 1f534 1f535 1f6aa 1f7e2 1f9fe 23f3 26a0 26aa 2705';
+var RESIMLI_KUME = {};
+RESIMLI.split(' ').forEach(function (k) { if (k) RESIMLI_KUME[k] = 1; });
+var EMOJI_VAR = /[\u{1F000}-\u{1FAFF}\u2600-\u26FF\u2705\u23F3]/u;
+var EMOJI_ARA = /<(option|textarea|svg)\b[\s\S]*?<\/\1>|<(?:[^>"']|"[^"]*"|'[^']*')*>|([\u{1F000}-\u{1FAFF}\u2600-\u26FF\u2705\u23F3])\uFE0F?/gu;
+function resimli(h) {
+  if (!EMOJI_VAR.test(h)) return h;
+  return h.replace(EMOJI_ARA, function (t, _, e) {
+    var k = e ? e.codePointAt(0).toString(16) : '';
+    return RESIMLI_KUME[k] ? '<i class="e3 e-' + k + '">' + e + '</i>' : t;
+  });
+}
+/* Boş sayfa: çizim + açıklama. Çizimler: zil, fis, ara, alet, ates, otel, cop */
+function bosDurum(cizim, metin) { return '<div class="bos-durum"><i class="r-' + cizim + '" aria-hidden="true"></i><p class="empty">' + metin + '</p></div>'; }
+/* Sayfa ilk açılırken içerik yumuşakça gelir. Aynı sayfa yeniden çizilirken (kayıt, eşitleme) hareket olmaz. yon: 1 ileri, -1 geri, 0 yerinde */
+function tazele(el, yon) {
+  if (!el || !el.classList) return;
+  el.classList.remove('taze', 'ileri', 'geri'); void el.offsetWidth;
+  el.classList.add('taze'); if (yon) el.classList.add(yon > 0 ? 'ileri' : 'geri');
+  clearTimeout(el._taze); el._taze = setTimeout(function () { el.classList.remove('taze', 'ileri', 'geri'); }, 700);
+}
+/* Ödeme işaretlenen satır kısa süre yeşil yanar */
+function satirParlat(id) {
+  document.querySelectorAll('[data-act=daire-ac][data-id="' + id + '"]').forEach(function (e) {
+    var s = e.closest('.row-wrap, .pencere'); if (s) { s.classList.add('parla'); setTimeout(function () { s.classList.remove('parla'); }, 1100); }
+  });
+}
+function titret() { try { if (navigator.vibrate) navigator.vibrate(14); } catch (e) { /* yoksay */ } }
 function chip(kod) { return '<span class="chip ' + kod + '">' + (CHIP_IK[kod] ? ikon(CHIP_IK[kod], 'chip-ik') : '') + DURUM[kod] + '</span>'; }
 
 var S = { tab: 'ozet', gun: bugun(), ay: buAy(), sezon: sezonu(bugun()), filtre: 'hepsi', arama: '', gTur: 'hepsi', gDaire: '', guncelleme: null, elleKontrol: false };
@@ -533,17 +564,19 @@ function ciz() {
   var html;
   if (!DB.daireler.length && S.tab !== 'ayarlar') html = vKurulum();
   else html = { ozet: vOzet, daireler: vDaireler, komur: vKomur, gecmis: vGecmis, gunluk: vGunluk, ayarlar: vAyarlar }[S.tab]();
-  $('#main').innerHTML = html;
+  $('#main').innerHTML = resimli(html);
   $('#fab').hidden = S.tab === 'ayarlar' || !DB.daireler.length;
   $('#fab').dataset.act = S.tab === 'gunluk' ? 'kon-yeni' : 'odeme-yeni';
-  $('#fab').textContent = S.tab === 'gunluk' ? '+ Konaklama' : '+ Ödeme Gir';
+  $('#fab').innerHTML = '<b>+</b><span> ' + (S.tab === 'gunluk' ? 'Konaklama' : 'Ödeme Gir') + '</span>';
+  /* Aşağı kaydırınca üst bandın ad satırı yukarı çıkar, dönem seçici yerinde kalır; liste için yer açılır */
+  var us = document.querySelector('.top-row');
+  if (us) document.documentElement.style.setProperty('--ust-gizle', nav.hidden ? '0px' : (us.offsetHeight + 12) + 'px');
   bildirimRozeti();
   guncellemeBandi();
 }
 
 function vKurulum() {
-  return '<section class="card">' +
-    '' + baslik('bina', 'Başlangıç') + '' +
+  return '<section class="card"><div class="bina-resim" aria-hidden="true"></div>' + baslik('bina', 'Başlangıç') +
     '<p class="note">Önce daireleri oluşturalım. Kiracı adı, telefon ve kira tutarını sonra her dairenin içinden tek tek girebilirsiniz.</p>' +
     '<div class="form">' +
     '<div class="grid2">' +
@@ -559,6 +592,15 @@ function vKurulum() {
     '<button type="button" class="btn ghost block" data-act="metin-ac">Metinden yükle (kopyala-yapıştır)</button></section>';
 }
 
+/* Apartmanın cephesi: her pencere bir daire, rengi o ayın durumu; 1 numara sol altta. Pencereye dokununca daire açılır. */
+function cepheHtml(ay) {
+  var l = daireler(), n = l.length, s = n <= 8 ? 4 : n <= 15 ? 5 : n <= 24 ? 6 : n <= 42 ? 7 : 8;
+  return '<div class="cephe" style="--s:' + s + '"><div class="cephe-pencereler">' + l.map(function (d, i) {
+    var kod = d.ortak ? 'ortak' : kiraDurum(d, ay).kod;
+    return '<button type="button" class="pencere p-' + kod + (i >= n - (n % s || s) ? ' ust-kat' : n % s && i >= n - n % s - s ? ' teras' : '') + '" data-act="daire-ac" data-id="' + d.id + '" aria-label="Daire ' + esc(d.no) + ': ' +
+      (d.ortak ? 'kiraya verilmiyor' : kod === 'yok' ? 'boş' : DURUM[kod]) + '"><span>' + esc(d.no) + '</span></button>';
+  }).join('') + '</div><div class="cephe-giris"><i></i></div></div>';
+}
 function vOzet() {
   var ay = S.ay, bek = 0, od = 0, c = { odendi: 0, gecikti: 0, kismi: 0, bekliyor: 0, yok: 0, tanimsiz: 0 };
   daireler().forEach(function (d) {
@@ -614,13 +656,13 @@ function vOzet() {
     baslik('para', esc(ayAdi(ay)) + ' kira + aidat') +
     '<div class="big">' + TL(od) + ' <small>/ ' + TL(bek) + '</small></div>' +
     '<div class="bar" role="img" aria-label="Yüzde ' + yuzde + ' toplandı"><i style="width:' + yuzde + '%"></i></div>' +
-    '<div class="counts"><span><b>' + c.odendi + '</b> ödedi</span>' +
-    (c.gecikti ? '<span><b>' + c.gecikti + '</b> gecikti</span>' : '') +
-    (c.kismi ? '<span><b>' + c.kismi + '</b> kısmi</span>' : '') +
-    '<span><b>' + c.bekliyor + '</b> bekliyor</span>' +
-    (c.yok ? '<span><b>' + c.yok + '</b> boş</span>' : '') +
-    (c.tanimsiz ? '<span><b>' + c.tanimsiz + '</b> kira girilmemiş</span>' : '') + '</div>' +
-    '</section>';
+    '<div class="counts durumlu"><span class="p-odendi"><b>' + c.odendi + '</b> ödedi</span>' +
+    (c.gecikti ? '<span class="p-gecikti"><b>' + c.gecikti + '</b> gecikti</span>' : '') +
+    (c.kismi ? '<span class="p-kismi"><b>' + c.kismi + '</b> kısmi</span>' : '') +
+    (c.bekliyor ? '<span class="p-bekliyor"><b>' + c.bekliyor + '</b> bekliyor</span>' : '') +
+    (c.yok ? '<span class="p-yok"><b>' + c.yok + '</b> boş</span>' : '') +
+    (c.tanimsiz ? '<span class="p-tanimsiz"><b>' + c.tanimsiz + '</b> kira girilmemiş</span>' : '') + '</div>' +
+    cepheHtml(ay) + '</section>';
 
   if (!geciken.length && !yaklasan.length) {
     h += '<section class="card ok-kart">' + ikon('onay', 'ok-ik') + '<div><b>Geciken ödeme yok</b><br><span class="muted">Önümüzdeki 7 günde ödeme günü gelen daire de yok.</span></div></section>';
@@ -717,7 +759,7 @@ function daireFiltreli() {
 }
 function daireListesiHtml() {
   var l = daireFiltreli();
-  if (!l.length) return '<p class="empty">Bu filtreye uyan daire yok.</p>';
+  if (!l.length) return bosDurum('ara', 'Bu filtreye uyan daire yok.');
   return l.map(function (d) { return daireSatiri(d, S.ay); }).join('');
 }
 function vDaireler() {
@@ -743,7 +785,7 @@ function vKomur() {
   h += '<section class="card"><div class="card-head">' + baslik('alev', esc(S.sezon) + ' sezonu') + '' +
     '<button type="button" class="link" data-act="komur-ayar">' + (sez ? 'Fiyatı düzenle' : 'Sezonu başlat') + '</button></div>';
   if (!sez) {
-    h += '<p class="empty">Bu sezon için kömür fiyatı girilmemiş. “Sezonu başlat” ile ton fiyatını girin, sonra her daireye kaç kilo yazıldığını ekleyin.</p></section>' +
+    h += bosDurum('ates', 'Bu sezon için kömür fiyatı girilmemiş. “Sezonu başlat” ile ton fiyatını girin, sonra her daireye kaç kilo yazıldığını ekleyin.') + '</section>' +
       '<button type="button" class="btn ghost block" data-act="komur-hesap">Kömür hesaplama aracı</button>';
     return h;
   }
@@ -971,7 +1013,7 @@ function vGecmis() {
       return '<button type="button" class="filter' + (S.gTur === x[0] ? ' on' : '') + '" data-act="g-tur-sec" data-v="' + x[0] + '">' + x[1] + '</button>';
     }).join('') + '</div>' +
     daireSecici('g-daire', S.gDaire, 'Bütün daireler') + '</section>';
-  if (!l.length) return h + '<p class="empty">Bu seçime uyan ödeme yok.</p>';
+  if (!l.length) return h + bosDurum('fis', 'Bu seçime uyan ödeme yok.');
   var gunler = [], gun = null;
   l.slice(0, 400).forEach(function (o) {
     if (!gun || gun.t !== o.tarih) { gun = { t: o.tarih, l: [], top: 0 }; gunler.push(gun); }
@@ -1165,15 +1207,15 @@ function basiliTutKur() {
 
 /* ---------- Tam ekran sayfalar ---------- */
 var YIGIN = [];
-function sayfaAc(s) { YIGIN.push(s); sayfaCiz(); }
-function sayfaKapat() { YIGIN.pop(); sayfaCiz(); }
+function sayfaAc(s) { YIGIN.push(s); sayfaCiz(); tazele($('#sheet'), 1); }
+function sayfaKapat() { YIGIN.pop(); sayfaCiz(); if (YIGIN.length) tazele($('#sheet'), -1); }
 function sayfaCiz() {
   var el = $('#sheet');
   if (!YIGIN.length) { el.hidden = true; return; }
   var s = YIGIN[YIGIN.length - 1];
-  $('#sheet-title').textContent = s.baslik();
+  $('#sheet-title').innerHTML = resimli(esc(s.baslik()));
   var body = $('#sheet-body');
-  body.innerHTML = s.ciz();
+  body.innerHTML = resimli(s.ciz());
   body.scrollTop = 0;
   el.hidden = false;
   if (s.hazir) s.hazir();
@@ -1305,7 +1347,7 @@ function daireSayfasi(id) {
       var od = DB.odemeler.filter(function (o) { return o.daireId === d.id; })
         .sort(function (a, b) { return (b.tarih + b.kayit) < (a.tarih + a.kayit) ? -1 : 1; });
       h += '<section class="card">' + baslik('saat', 'Ödeme geçmişi') + '';
-      if (!od.length) h += '<p class="empty">Bu daire için henüz ödeme girilmemiş.</p>';
+      if (!od.length) h += bosDurum('fis', 'Bu daire için henüz ödeme girilmemiş.');
       else h += '<div class="list">' + od.slice(0, 60).map(function (o) { return odemeSatiri(o, false); }).join('') + '</div>';
       h += '</section>';
       var dIs = DB.notlar.filter(function (n) { return n.daireId === d.id; }).sort(function (a, b) {
@@ -1693,11 +1735,11 @@ function bildirimListesiHtml() {
   var uyar = function (x) { return !q || (x.baslik + ' ' + x.metin).toLocaleLowerCase('tr').indexOf(q) >= 0; };
   if (S.bSekme === 'yaklasan') {
     var y = hatirlatmaListesi().filter(uyar).slice(0, 60);
-    if (!y.length) return '<p class="empty">' + (q ? 'Aramaya uyan bildirim yok.' : 'Önümüzdeki 90 gün için planlanmış bildirim yok.') + '</p>';
+    if (!y.length) return bosDurum(q ? 'ara' : 'zil', q ? 'Aramaya uyan bildirim yok.' : 'Önümüzdeki 90 gün için planlanmış bildirim yok.');
     return bildirimGruplu(y, function (x) { return x.tarih; }, function () { return pad(DB.ayarlar.saat) + ':00'; });
   }
   var l = bildirimKaydi().filter(uyar);
-  if (!l.length) return '<p class="empty">' + (q ? 'Aramaya uyan bildirim yok.' : 'Henüz gönderilmiş bildirim yok. Gelen her bildirim burada saklanır.') + '</p>';
+  if (!l.length) return bosDurum(q ? 'ara' : 'zil', q ? 'Aramaya uyan bildirim yok.' : 'Henüz gönderilmiş bildirim yok. Gelen her bildirim burada saklanır.');
   return bildirimGruplu(l, function (x) { return (x.zaman || '').slice(0, 10); }, function (x) { return (x.zaman || '').slice(11, 16); });
 }
 function bildirimSayfasi() {
@@ -1990,9 +2032,9 @@ function guncellemeBandi() {
 
 /* ---------- Olaylar ---------- */
 var EYLEM = {
-  'sekme': function (el) { S.tab = el.dataset.tab; YIGIN = []; sayfaCiz(); ciz(); window.scrollTo(0, 0); },
-  'donem-geri': function () { if (S.tab === 'komur') S.sezon = sezonEkle(S.sezon, -1); else S.ay = ayEkle(S.ay, -1); ciz(); },
-  'donem-ileri': function () { if (S.tab === 'komur') S.sezon = sezonEkle(S.sezon, 1); else S.ay = ayEkle(S.ay, 1); ciz(); },
+  'sekme': function (el) { S.tab = el.dataset.tab; YIGIN = []; sayfaCiz(); ciz(); window.scrollTo(0, 0); tazele($('#main'), 0); },
+  'donem-geri': function () { if (S.tab === 'komur') S.sezon = sezonEkle(S.sezon, -1); else S.ay = ayEkle(S.ay, -1); ciz(); tazele($('#main'), -1); },
+  'donem-ileri': function () { if (S.tab === 'komur') S.sezon = sezonEkle(S.sezon, 1); else S.ay = ayEkle(S.ay, 1); ciz(); tazele($('#main'), 1); },
   'filtre': function (el) { S.filtre = el.dataset.v; ciz(); },
   'kurulum': function () {
     var n = Math.min(500, Math.max(1, parseInt($('#k-sayi').value, 10) || 0));
@@ -2028,7 +2070,7 @@ var EYLEM = {
       if (p[1] > 0) DB.odemeler.push({ id: yeniId(), kayit: simdi, hizli: tid, daireId: d.id, tur: p[0], donem: ym, tutar: p[1],
         tarih: bugun(), sekil: 'Nakit', aciklama: '', not: '' });
     });
-    kaydet(); yenile();
+    kaydet(); yenile(); satirParlat(d.id); titret();
     toast('Daire ' + d.no + ' · ' + ayAdi(ym) + ' ödendi', function () {
       DB.odemeler = DB.odemeler.filter(function (o) { return o.hizli !== tid; });
       kaydet(); yenile(); toast('Geri alındı');
@@ -2335,7 +2377,7 @@ function grafikHtml(aylik) {
   var en = Math.max.apply(null, aylik), W2 = 340, H = 180, sol = 44, alt = 22, ust = 10;
   var adim = niceAdim(en), tavan = Math.max(adim, Math.ceil(en / adim) * adim);
   var gw = (W2 - sol - 4) / 12, bw = Math.max(8, gw - 6), ph = H - alt - ust;
-  var s = '<div class="grafik" role="img" aria-label="Aylık kira tahsilatı"><svg viewBox="0 0 ' + W2 + ' ' + H + '" preserveAspectRatio="none">';
+  var s = '<div class="grafik" role="img" aria-label="Aylık kira tahsilatı"><svg viewBox="0 0 ' + W2 + ' ' + H + '" preserveAspectRatio="none"><defs><linearGradient id="g-dolgu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g-ust"/><stop offset="1" class="g-alt"/></linearGradient></defs>';
   for (var g = 0; g <= tavan; g += adim) {
     var gy = ust + ph - g / tavan * ph;
     s += '<line x1="' + sol + '" x2="' + W2 + '" y1="' + gy + '" y2="' + gy + '" class="g-cizgi"/>' +
@@ -2419,7 +2461,7 @@ function islerSayfasi() {
         .sort(function (a, b) { return (a.yapildiTarih || a.tarih) < (b.yapildiTarih || b.tarih) ? 1 : -1; });
       return '<button type="button" class="btn block" data-act="is-yeni">+ Arıza / iş ekle</button>' +
         '<section class="card">' + baslik('arac', 'Bekleyen (' + acik.length + ')') + '' +
-        (acik.length ? acik.map(function (n) { return isSatiri(n, true); }).join('') : '<p class="empty">Bekleyen iş yok.</p>') + '</section>' +
+        (acik.length ? acik.map(function (n) { return isSatiri(n, true); }).join('') : bosDurum('alet', 'Bekleyen iş yok.')) + '</section>' +
         '<section class="card">' + baslik('onay', 'Yapılanlar') + '' +
         (biten.length ? biten.slice(0, 50).map(function (n) { return isSatiri(n, true); }).join('') : '<p class="empty">Henüz tamamlanan iş yok.</p>') + '</section>';
     }
@@ -2474,7 +2516,7 @@ function silinenlerSayfasi() {
     baslik: function () { return 'Silinen ödemeler'; },
     ciz: function () {
       var l = DB.silinenler.slice().sort(function (a, b) { return a.silinme < b.silinme ? 1 : -1; });
-      if (!l.length) return '<p class="empty">Son 30 günde silinen ödeme yok.</p>';
+      if (!l.length) return bosDurum('cop', 'Son 30 günde silinen ödeme yok.');
       return '<p class="note">Silinen ödemeler 30 gün burada durur. “Geri getir” ile ödeme eski haline döner.</p>' +
         '<section class="card"><div class="list">' + l.map(function (s) {
           var o = s.odeme, d = daireBul(o.daireId);
@@ -2593,7 +2635,7 @@ function giderlerSayfasi() {
       var buYil = giderToplam(function (g) { return (g.tarih || '').slice(0, 4) === y; });
       var h = '<section class="card gc-ozet"><div class="gc-toplam"><span><b class="bad">' + TL(buYil) + '</b><small>' + y + ' yılı giderleri</small></span></div>' +
         '<button type="button" class="btn block" data-act="gider-yeni">+ Gider ekle</button></section>';
-      if (!l.length) return h + '<p class="empty">Henüz gider girilmemiş. Kömür alımı, tamir, ortak elektrik gibi harcamaları buraya ekleyin.</p>';
+      if (!l.length) return h + bosDurum('fis', 'Henüz gider girilmemiş. Kömür alımı, tamir, ortak elektrik gibi harcamaları buraya ekleyin.');
       var gun = null;
       l.forEach(function (g) {
         if (!gun || gun.t !== g.tarih) {
@@ -2939,6 +2981,7 @@ var REHBER = [
     ['Ödemesi geciken kiracıya nasıl hatırlatırım?', 'Daireye girin → yeşil WhatsApp düğmesi. Ödenmemiş aylar ve tutarlar mesaja kendiliğinden yazılır.', 'sekme:daireler']
   ] },
   { k: 'Daireler ve kiracılar', ik: 'bina', l: [
+    ['Apartman resmindeki renkler ne demek?', 'Özet’teki resimde her pencere bir dairedir. Yeşil ödedi, kırmızı gecikti, sarı eksik ödedi, mavi ödeme günü bekleniyor, gri boş ya da kiraya verilmiyor. Pencereye dokununca daire açılır; üstteki oklarla başka aya bakabilirsiniz.', 'sekme:ozet'],
     ['Yeni kiracı nasıl eklenir?', 'Boş daireye girin → “Yeni kiracı”. Ad, telefon, giriş tarihi, kira ve depozitoyu yazıp kaydedin.', 'sekme:daireler'],
     ['Teslim kaydı nedir, nasıl yapılır?', 'Kiracı girerken ve çıkarken dairenin durumunu kaydetmek için: daireye girin → “Teslim kayıtları” → “+ Giriş teslimi” ya da “+ Çıkış teslimi”. Anahtar sayısı, sayaçlar, oda oda iyi/hasarlı ve fotoğraflar girilir. Çıkış kaydı girişle yan yana karşılaştırılır; girişte iyi olup çıkışta hasarlı olanlar kırmızı görünür.', 'sekme:daireler'],
     ['Fotoğraf nasıl eklenir?', 'Teslim kaydında ya da arıza kaydında “Fotoğraf ekle”ye dokunun; kamerayla çekin ya da galeriden seçin. Fotoğrafa dokununca büyür, “Paylaş” ile gönderilir. Büyük hali çeken telefonda saklanır, diğer telefonlarda küçük kopyası görünür.', 'sekme:daireler'],
@@ -3040,7 +3083,7 @@ function yardimListesiHtml() {
         (x[2] ? '<button type="button" class="btn small ghost" data-act="yardim-git" data-v="' + x[2] + '">Göster ›</button>' : '') + '</details>';
     }).join('') + '</section>';
   });
-  return bulundu ? h : '<p class="empty">Bu konuda bir cevap bulunamadı. Başka bir kelimeyle arayın.</p>';
+  return bulundu ? h : bosDurum('ara', 'Bu konuda bir cevap bulunamadı. Başka bir kelimeyle arayın.');
 }
 Object.assign(EYLEM, {
   'yardim': function () { yardimSayfasi(); },
@@ -3111,6 +3154,7 @@ function ogreticiSayfasi() {
 }
 function turGoster() {
   var t = TURD, a = t.tur.adim[t.i], kok = document.documentElement;
+  document.body.classList.add('turda');
   if (S.tab !== a.sekme) { S.tab = a.sekme; ciz(); }
   var perde = document.getElementById('tur-perde');
   if (!perde) {
@@ -3159,7 +3203,7 @@ function turGoster() {
   setTimeout(yerlestir, 120);
 }
 function turBitir() {
-  TURD = null;
+  TURD = null; document.body.classList.remove('turda');
   var p = document.getElementById('tur-perde'); if (p) p.remove();
   var t = document.getElementById('toast'); if (t) t.hidden = true;
   window.scrollTo(0, 0);
@@ -3719,6 +3763,12 @@ Object.assign(EYLEM, {
   },
   'komut-calistir': function () { komutCalistir(); }
 });
+/* Aşağı kaydırırken sağ alttaki düğme küçülür, listenin tutarlarını örtmez; yukarı kaydırınca açılır */
+var SON_KAYDIRMA = 0;
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('scroll', function () {
+  var y = Math.max(0, window.scrollY); if (Math.abs(y - SON_KAYDIRMA) < 6) return;
+  $('#fab').classList.toggle('kucuk', y > SON_KAYDIRMA && y > 40); SON_KAYDIRMA = y;
+}, { passive: true });
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.id === 'komut') { e.preventDefault(); komutCalistir(); }
@@ -3837,7 +3887,7 @@ function konKart(k, eylem, kap) {
 function konBolum(ikonEmoji, metin, l, eylem, bos, id, kap) {
   if (!l.length && !bos) return '';
   return '<section class="card gb-bolum"' + (id ? ' id="' + id + '"' : '') + '><h2 class="gb-baslik">' + ikonEmoji + ' ' + esc(metin) + (l.length ? ' <span class="gb-say">' + l.length + '</span>' : '') + '</h2>' +
-    (l.length ? '<div class="gb-liste">' + l.map(function (k) { return konKart(k, eylem, kap); }).join('') + '</div>' : '<p class="empty">' + bos + '</p>') + '</section>';
+    (l.length ? '<div class="gb-liste">' + l.map(function (k) { return konKart(k, eylem, kap); }).join('') + '</div>' : id === 'gb-dolu' ? bosDurum('otel', bos) : '<p class="empty">' + bos + '</p>') + '</section>';
 }
 function konKutular(kaz, alinan, kal, kap) {
   function kutu(tip, cls, et, v) { return '<button type="button" class="gb-kutu ' + cls + '" data-act="kon-liste" data-tip="' + tip + '" data-kap="' + kap + '"><small>' + et + '</small><b>' + TL(v) + '</b><span class="gb-git">›</span></button>'; }
@@ -3933,9 +3983,9 @@ function konFormu(kid) {
         var ck = document.getElementById('kn-ciktimi-kutu');
         if (ck) { ck.hidden = !(o.cikis && o.cikis <= bugun()); if (!ck.hidden && $('#kn-ciktimi').checked) o.cikti = o.cikis; }
         var g = konGece(o), top = g * o.ucret, kal = Math.max(0, top - o.alinan), acik = !o.cikti && !o.cikis;
-        $('#kn-hesap').innerHTML = '<dl class="kv"><dt>🌙 Gece</dt><dd>' + g + (acik || (!o.cikti && o.cikis && o.cikis < bugun()) ? ' <small class="muted">(bugüne kadar)</small>' : '') + '</dd><dt>💰 Toplam</dt><dd><b>' + TL(top) + '</b></dd>' +
+        $('#kn-hesap').innerHTML = resimli('<dl class="kv"><dt>🌙 Gece</dt><dd>' + g + (acik || (!o.cikti && o.cikis && o.cikis < bugun()) ? ' <small class="muted">(bugüne kadar)</small>' : '') + '</dd><dt>💰 Toplam</dt><dd><b>' + TL(top) + '</b></dd>' +
           '<dt>⏳ Kalan</dt><dd style="color:' + (kal ? 'var(--bad)' : 'var(--ok)') + '">' + (kal ? TL(kal) : 'Yok') + '</dd></dl>' +
-          (o.giris && o.cikis && o.cikis <= o.giris ? '<p class="note warn">Çıkış, girişten sonra olmalı.</p>' : '');
+          (o.giris && o.cikis && o.cikis <= o.giris ? '<p class="note warn">Çıkış, girişten sonra olmalı.</p>' : ''));
       }
       ['kn-giris', 'kn-cikis', 'kn-cikti', 'kn-ciktimi', 'kn-ucret', 'kn-alinan'].forEach(function (i) { var e = document.getElementById(i); if (e) e.addEventListener('input', hesapla); });
       hesapla();

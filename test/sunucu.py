@@ -72,7 +72,7 @@ class Telefon:
 
     async def ac(s, tarayici, veri=None, tarih=BUGUN, w=360, h=740, ayar=None, sayfa=None, bas=None):
         """bas: saatin 'tarih'ten başladığı gerçek an; iki telefonun saati aynı olsun diye ortak verilir."""
-        s.ctx = await tarayici.new_context(viewport=dict(width=w, height=h), locale='tr-TR', timezone_id='Europe/Istanbul', has_touch=True)
+        s.ctx = await tarayici.new_context(reduced_motion='reduce', viewport=dict(width=w, height=h), locale='tr-TR', timezone_id='Europe/Istanbul', has_touch=True)
         s.pg = await s.ctx.new_page()
         s.pg.on('pageerror', lambda e: s.hatalar.append(str(e)))
         await s.pg.expose_binding('pyHttp', s._http)
