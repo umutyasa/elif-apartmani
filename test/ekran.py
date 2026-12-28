@@ -16,6 +16,7 @@ SAYFALAR = [
     ('Alınmayan listesi', "konListeSayfasi('kalan','2026-12')"), ('Kazanılan listesi (yıl)', "konListeSayfasi('kaz','2026')"), ('Konaklama ödemesi', "EYLEM['kon-odeme']({dataset:{k:'k0'}})"),
     ('Kira sorusu açık', "daireFormu(id);var e=document.getElementById('d-kira');e.value='99.999';e.dispatchEvent(new Event('input',{bubbles:true}))"),
     ('Ödeme uyarısı', "var o=DB.odemeler[0];odemeFormu({daireId:o.daireId,tur:o.tur,ay:o.donem});document.getElementById('o-tutar').value='1.234.567';odemeKaydet()"),
+    ('Ortak kayıt', "DB._oturum={email:'uzun.bir.eposta.adresi@x'};DB._yansi={daireler:{d02:'{}'}};DB._eskiYazan={'b@x':'2026-12-20T07:00:00Z'};DB._cakisma=[{z:Date.now(),kol:'daireler',id:'d02',alan:'kira',kalan:'12000',giden:'11500'}];SENK.hatali={'daireler/d05':{oz:1,mesaj:FOTO_COK}};SENK.telefonlar=[{id:'c1',kim:'a@x',surum:60,zaman:'2026-12-20T07:00:00Z'}];DB._ek={n:1,odemeler:[DB.odemeler[0]]};senkSayfasi();DB._oturum=DB._yansi=null;DB._eskiYazan={};DB._cakisma=[];SENK.hatali={};delete DB._ek"),
     ('Onay', "onayla('Bu ödeme kaydı silinecek.','Ödemeyi sil',function(){})"),
 ]
 EKRANLAR = [('360 açık', 360, 740, 'acik', '1'), ('360 koyu', 360, 740, 'koyu', '1'), ('360 büyük yazı', 360, 740, 'acik', '1.24'), ('320', 320, 640, 'acik', '1'), ('412', 412, 900, 'acik', '1.12'), ('yatay', 740, 360, 'acik', '1')]

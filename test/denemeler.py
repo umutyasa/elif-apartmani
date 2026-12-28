@@ -1,6 +1,6 @@
 """Hesap, giriş yolları ve eşitleme denemeleri. Her biri tek bir kuralı denetler."""
 import json, random, time
-from sunucu import ESKI, Sunucu, Telefon
+from sunucu import ESKI, YENI, Sunucu, Telefon
 from veri import daire, konaklama, odeme, ornek
 
 DENEMELER = []
@@ -28,8 +28,8 @@ class Ortam:
         return t
 
     async def ikili(s, veri=None, **k):
-        srv = Sunucu()
         k.setdefault('bas', time.time())
+        srv = Sunucu(bas=k['bas'])
         a = await Telefon('A', srv).ac(s.t, veri or ornek(), **k)
         esit(await a.giris('a@x'), 'yuklendi', 'ilk telefonun girişi')
         b = await Telefon('B', srv).ac(s.t, **k)
@@ -517,14 +517,13 @@ async def _(o):
     await a.js("DB.ayarlar.aidat.kis=1600;kaydetYerel()")  # b bunu henüz almadı
     await a.esitle()
     n = len(srv.yazilan)
-    await b.git(__import__('sunucu').YENI)
-    await b.esitle()
-    esit(len(srv.yazilan), n, 'geçişte yazılan kayıt')
+    await b.git(YENI)
+    esit(await b.esitle(), 'tamam', 'geçişten sonraki eşitleme')
+    esit([x for x in srv.yazilan[n:] if x[1] != 'telefonlar'], [], 'geçişte yazılan kayıt')
     esit(await b.js("[DB.ayarlar.aidat.kis,DB.konaklamalar.length,DB.odemeler.length,DB.komur.length]"), [1600, 2, 110, 1], 'geçişten sonra kayıtlar')
 
 
-# ---------- Düzeltmesi sonraki aşamalarda ----------
-@deneme('Eski bilgiyle duran telefon ortak ayarları ezmiyor (K1)', bilinen='Aşama 2')
+@deneme('Eski bilgiyle duran telefon ortak ayarları ezmiyor (K1)')
 async def _(o):
     srv, a, b = await o.ikili()
     await a.js("DB.ayarlar.aidat.kis=1600;kaydetYerel()")
@@ -534,7 +533,7 @@ async def _(o):
     esit(srv.belge('genel', 'ayar')['ayarlar']['aidat']['kis'], 1600, 'sunucudaki kış aidatı')
 
 
-@deneme('Aynı dairede iki telefondan farklı bilgi birleşiyor (K1)', bilinen='Aşama 2')
+@deneme('Aynı dairede iki telefondan farklı bilgi birleşiyor (K1)')
 async def _(o):
     srv, a, b = await o.ikili()
     await a.js("daireBul('d03').telefon='0500 000 33 33';kaydetYerel()")
@@ -546,7 +545,7 @@ async def _(o):
     esit([d['telefon'], d.get('kiraciNot')], ['0500 000 33 33', 'Kapı kilidi değişti'], 'daire')
 
 
-@deneme('Kaydettikten hemen sonraki ikinci değişiklik kaybolmuyor (K2)', bilinen='Aşama 2')
+@deneme('Kaydettikten hemen sonraki ikinci değişiklik kaybolmuyor (K2)')
 async def _(o):
     srv, a, b = await o.ikili()
     a.gecikme = 0.6
@@ -557,7 +556,7 @@ async def _(o):
     esit(await a.js("daireBul('d02').petek"), 9, 'petek')
 
 
-@deneme('Giriş yarıda kesilince ortak kayıt bozulmuyor (K3)', bilinen='Aşama 2')
+@deneme('Giriş yarıda kesilince ortak kayıt bozulmuyor (K3)')
 async def _(o):
     srv, a, b = await o.ikili()
     await b.js("cikisYap()")
@@ -570,7 +569,7 @@ async def _(o):
     esit(srv.belge('daireler', 'd01')['petek'], 9, 'sunucudaki petek')
 
 
-@deneme('Oturum düşükken girilen ödeme kaybolmuyor (K3)', bilinen='Aşama 2')
+@deneme('Oturum düşükken girilen ödeme kaybolmuyor (K3)')
 async def _(o):
     srv, a, b = await o.ikili()
     b.oturum_bozuk = True
@@ -582,7 +581,7 @@ async def _(o):
     esit(await b.js("DB.odemeler.filter(o=>o.daireId==='d04'&&o.donem==='2026-12').length"), 2, 'ödeme')
 
 
-@deneme('Tek büyük kayıt öbür kayıtların gitmesini engellemiyor (Y3)', bilinen='Aşama 2')
+@deneme('Tek büyük kayıt öbür kayıtların gitmesini engellemiyor (Y3)')
 async def _(o):
     srv, a, b = await o.ikili()
     await a.js("daireBul('d05').teslimler=[{id:'t',tur:'giris',tarih:bugun(),fotolar:[{ad:'f',k:'A'.repeat(1100000)}]}];EYLEM['hizli-odendi']({dataset:{id:'d02'}})")
@@ -590,7 +589,7 @@ async def _(o):
     esit(len([1 for d in srv.kol['odemeler'].values() if not d['silindi'] and json.loads(d['json'])['donem'] == '2026-12']), 2, 'giden ödeme')
 
 
-@deneme('Silinip yedekten dönen konaklama iki telefonda aynı (N2)', bilinen='Aşama 2')
+@deneme('Silinip yedekten dönen konaklama iki telefonda aynı (N2)')
 async def _(o):
     v = ornek()
     v['konaklamalar'] = [konaklama('k0', '2026-12-01', '2026-12-03', '2026-12-03')]
@@ -606,3 +605,351 @@ async def _(o):
         await b.esitle()
         await a.esitle()
     esit(await a.js("DB.konaklamalar.length"), await b.js("DB.konaklamalar.length"), 'konaklama sayısı')
+
+
+def yazilan(srv, ad):
+    return [x[1:] for x in srv.yazilan if x[0] == ad and x[1] != 'telefonlar']
+
+
+@deneme('Aynı bilgi iki telefonda değişince son yapılan kalıyor, öbürü sayfada görünüyor')
+async def _(o):
+    srv, a, b = await o.ikili()
+    a.cevrimdisi = True
+    await a.js("daireBul('d01').telefon='0500 000 00 01';kaydet()")
+    await a.bekle(1900)  # kendiliğinden eşitleme denemesi: değişiklik saati saklanır
+    await b.js("daireBul('d01').telefon='0500 000 00 02';kaydet()")
+    await b.esitle()
+    a.cevrimdisi = False
+    await a.esitle()
+    await b.esitle()
+    esit([await t.js("daireBul('d01').telefon") for t in (a, b)] + [srv.belge('daireler', 'd01')['telefon']], ['0500 000 00 02'] * 3, 'sonra yazılan')
+    esit(await a.js("DB._cakisma.map(c=>c.alan+' '+c.giden).join()"), 'telefon 0500 000 00 01', 'yazılmayan değer')
+    esit(await a.js("senkHal().kod"), 'dikkat', 'işaret')
+    await a.js("senkSayfasi()")
+    assert 'Yazılmayan: 0500 000 00 01' in await a.js("document.getElementById('sheet-body').innerText"), 'Ortak kayıt sayfasında yok'
+    esit(await a.js("senkHal().kod"), 'tamam', 'görüldükten sonra işaret')
+    b.cevrimdisi = True
+    await a.js("YIGIN=[];daireBul('d02').telefon='0500 000 00 03';kaydet()")
+    await a.esitle()
+    await b.bekle(300)
+    await b.js("daireBul('d02').telefon='0500 000 00 04';kaydet()")
+    b.cevrimdisi = False
+    await b.esitle()
+    await a.esitle()
+    esit([await t.js("daireBul('d02').telefon") for t in (a, b)], ['0500 000 00 04'] * 2, 'internetsizken ama daha sonra yazılan')
+
+
+@deneme('Günlük’te iki telefondan alınan para toplanıyor, yanıtı kaybolan yazma iki kez sayılmıyor')
+async def _(o):
+    v = ornek()
+    v['konaklamalar'] = [konaklama('k0', '2026-12-10')]
+    srv, a, b = await o.ikili(v)
+    for t in (a, b):
+        await t.js("var k=DB.konaklamalar[0];k.alinan+=500;degDamga(k);kaydet()")
+    await a.esitle()
+    await b.esitle()
+    await a.esitle()
+    esit([await t.js("DB.konaklamalar[0].alinan") for t in (a, b)], [1000, 1000], 'iki telefonun toplamı')
+    a.yanit_kaybi = 1
+    await a.js("var k=DB.konaklamalar[0];k.alinan+=300;degDamga(k);kaydet()")
+    await a.esitle()
+    await a.js("var k=DB.konaklamalar[0];k.alinan+=200;degDamga(k);kaydet()")
+    esit(await a.esitle(), 'tamam', 'ikinci deneme')
+    await b.esitle()
+    esit([await t.js("DB.konaklamalar[0].alinan") for t in (a, b)], [1500, 1500], 'yanıt kaybından sonra')
+
+
+@deneme('Yanıtı kaybolan ödeme iki kez yazılmıyor')
+async def _(o):
+    srv, a, b = await o.ikili()
+    a.yanit_kaybi = 1
+    await a.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}})")
+    esit(await a.esitle(), 'İnternete bağlanılamadı.', 'ilk deneme')
+    esit(await a.js("senkHal().kod+' '+SENK.bekleyen"), 'bekliyor 2', 'işaret')
+    esit(await a.esitle(), 'tamam', 'ikinci deneme')
+    await b.esitle()
+    esit(await b.js("DB.odemeler.filter(o=>o.daireId==='d01'&&o.donem==='2026-12').length"), 2, 'öbür telefondaki ödeme')
+    esit(await a.js("senkHal().kod"), 'tamam', 'işaret')
+
+
+@deneme('Sunucuda geç görünen kayıt atlanmıyor (N1)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    srv.gec_gorunen = True
+    await a.js("DB.odemeler.push({id:'gec',kayit:'',daireId:'d01',tur:'diger',donem:'',tutar:5,tarih:bugun()});kaydet()")
+    await a.esitle()
+    srv.gec_gorunen = False
+    await a.js("DB.odemeler.push({id:'sonra',kayit:'',daireId:'d01',tur:'diger',donem:'',tutar:6,tarih:bugun()});kaydet()")
+    await a.esitle()
+    await b.esitle()
+    esit(await b.js("DB.odemeler.filter(o=>/^(gec|sonra)$/.test(o.id)).map(o=>o.id).join()"), 'sonra', 'ilk okumada görünen')
+    for d in srv.kol['odemeler'].values():
+        d['gizli'] = False
+    await b.esitle()
+    esit(await b.js("DB.odemeler.filter(o=>/^(gec|sonra)$/.test(o.id)).map(o=>o.id).sort().join()"), 'gec,sonra', 'ikinci okumada')
+    srv.bas -= 200  # üç dakika sonra aynı kayıtlar yeniden okunmaz
+    await b.esitle()
+    esit(await b.js("SENK.oturmus.odemeler===DB._son.odemeler"), True, 'okuma sınırı ilerledi')
+
+
+@deneme('Yanıt gelmeyen istek eşitlemeyi kilitlemiyor, geç yanıt yeni isteğe karışmıyor (N3, N4)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await a.js("HTTP_SURE=300")
+    a.yanitsiz = True
+    await a.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}})")
+    await a.esitle()
+    esit(await a.js("SENK.hataTur"), 'ag', 'süresi dolan istek')
+    a.yanitsiz = False
+    esit(await a.esitle(), 'tamam', 'sonraki eşitleme')
+    ilk = await a.js("HTTP_ON")
+    await a.git(YENI)
+    assert ilk != await a.js("HTTP_ON"), 'istek kimlikleri açılışta aynı başlıyor'
+    await a.js("window.onHttp('h1',200,'[]')")
+
+
+@deneme('İlk girişte yalnız bu telefonda olan kayıt soruluyor, kaybolmuyor')
+async def _(o):
+    srv, a, b = await o.ikili()
+    v = ornek(5, 11)
+    for d in v['daireler']:
+        d['id'] = 'x' + d['no']
+    v['odemeler'] = [dict(odeme('eski', 'x3', 'kira', '2026-12', 10000, '2026-12-16'), kim=''), dict(odeme('kurulum', 'x3', 'kira', '2026-05', 10000, '2026-05-16'), toplu='ilk-yukleme')]
+    v['konaklamalar'] = [konaklama('kx', '2026-12-18', ad='Yeni Misafir')]
+    c = await Telefon('C', srv).ac(o.t, v, bas=srv.bas)
+    o.acik.append(c)
+    await c.js("S.tab='ayarlar';ciz();document.getElementById('g-email').value='c@x';document.getElementById('g-sifre').value='x';document.querySelector('[data-act=senk-giris]').click()")
+    await c.pg.wait_for_function("document.getElementById('senk-govde')")
+    esit(await c.js("[DB._ek.n,DB.odemeler.length,DB.konaklamalar.length,DB.daireler.map(d=>d.id).join()]"), [2, 110, 0, 'd01,d02,d03,d04,d05'], 'girişten sonra')
+    metin = await c.js("document.getElementById('sheet-body').innerText")
+    assert 'Daire 3 · Aralık 2026 kirası' in metin and 'Yeni Misafir' in metin, metin[:300]
+    esit(yazilan(srv, 'C'), [], 'sorulmadan gönderilen')
+    await tikla(c, 'ek-ekle', '#sheet-body')
+    await c.esitle()
+    await a.esitle()
+    esit(await a.js("[DB.odemeler.filter(o=>o.id==='eski').map(o=>o.daireId).join(),DB.konaklamalar.length,!!DB._ek]"), ['d03', 1, False], 'öbür telefonda')
+
+
+@deneme('Tabansız ilk giriş yarıda kesilince hiçbir şey gönderilmiyor, sonra tamamlanıyor (K3)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    v = ornek()
+    v['daireler'][0]['kira'] = 1
+    c = await Telefon('C', srv).ac(o.t, v, bas=srv.bas)
+    o.acik.append(c)
+    c.kes_sonra = 3
+    assert (await c.giris('c@x')).startswith('HATA'), 'giriş kesilmedi'
+    await c.js("daireBul('d02').petek=77;kaydet()")
+    await c.git(YENI)
+    await c.esitle()
+    esit(yazilan(srv, 'C'), [], 'kesikken gönderilen')
+    c.kes_sonra = None
+    esit(await c.esitle(), 'tamam', 'sonraki eşitleme')
+    esit(await c.js("[daireBul('d01').kira,daireBul('d02').petek,DB.odemeler.length,!!DB._ilk]"), [10000, 3, 110, False], 'ortak kayıttan alınan')
+    esit(yazilan(srv, 'C'), [], 'gönderilen')
+
+
+@deneme('İlk telefonun aktarımı yarıda kalınca kaldığı yerden sürüyor')
+async def _(o):
+    srv = Sunucu()
+    a = await Telefon('A', srv).ac(o.t, ornek(12, 11), bas=srv.bas)
+    o.acik.append(a)
+    a.kes_sonra = 7  # giriş, beş bölüm ve ilk 200 kayıt gider, gerisi kesilir
+    assert (await a.giris('a@x')).startswith('HATA'), 'aktarım kesilmedi'
+    n = len(srv.canli('odemeler'))
+    assert 0 < n < 264, 'yarım aktarım bekleniyordu, giden %d' % n
+    a.kes_sonra = None
+    await a.git(YENI)
+    esit(await a.esitle(), 'tamam', 'sonraki eşitleme')
+    esit([len(srv.canli('odemeler')), len(srv.canli('daireler')), await a.js("DB.odemeler.length"), await a.js("!!DB._ek")], [264, 12, 264, False], 'tamamlanan aktarım')
+
+
+@deneme('Yedek yükleme internetsizken yapılırsa sonra tamamlanıyor, öbür telefon da aynı oluyor')
+async def _(o):
+    v = ornek()
+    v['konaklamalar'] = [konaklama('k0', '2026-12-01', '2026-12-03', '2026-12-03')]
+    srv, a, b = await o.ikili(v)
+    yedek = json.loads(await a.js("JSON.stringify(temizVeri())"))
+    yedek['daireler'][0]['kira'] = 12345
+    yedek['odemeler'] = yedek['odemeler'][:-3]
+    await b.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}});DB.konaklamalar.push(degDamga({id:'k9',daire:'9',giris:'2026-12-19',ucret:1500,cikti:''}));kaydet()")
+    await b.esitle()
+    a.cevrimdisi = True
+    await a.pg.evaluate('t=>window.onImport(t)', json.dumps(yedek))
+    await a.js("EYLEM['onay-evet']()")
+    await a.bekle(300)
+    await a.git(YENI)
+    a.cevrimdisi = False
+    esit(await a.esitle(), 'tamam', 'sonraki eşitleme')
+    await b.esitle()
+    for t in (a, b):
+        esit(await t.js("[daireBul('d01').kira,DB.odemeler.length,DB.konaklamalar.length,!!DB._tam]"), [12345, 107, 1, False], t.ad)
+
+
+@deneme('Form açıkken başka telefondan gelen değişiklik, form kaydedilince kaybolmuyor')
+async def _(o):
+    v = ornek()
+    v['konaklamalar'] = [konaklama('k0', '2026-12-10')]
+    srv, a, b = await o.ikili(v)
+    await a.js("daireFormu('d01')")
+    await b.js("daireBul('d01').petek=9;daireBul('d01').odemeGunu=20;kaydet()")
+    await b.esitle()
+    await a.esitle()
+    await yaz(a, d_tel='0500 000 77 77', d_gun='7')
+    await tikla(a, 'daire-kaydet', '#sheet-body')
+    esit(await a.js("(d=>[d.petek,d.telefon,d.odemeGunu])(daireBul('d01'))"), [9, '0500 000 77 77', 7], 'daire formu')
+    await a.js("YIGIN=[];sayfaCiz();S.tab='gunluk';ciz();konFormu('k0')")
+    await b.js("var k=DB.konaklamalar[0];k.alinan=700;degDamga(k);kaydet()")
+    await b.esitle()
+    await a.esitle()
+    await yaz(a, kn_ad='Yeni Ad')
+    await tikla(a, 'kon-kaydet', '#sheet-body')
+    await a.esitle()
+    await b.esitle()
+    for t in (a, b):
+        esit(await t.js("(k=>[k.ad,k.alinan])(DB.konaklamalar[0])"), ['Yeni Ad', 700], 'konaklama formu ' + t.ad)
+    # Değişiklik geldikten sonra açılan formda kullanıcının eski değere dönmesi sayılır
+    await a.js("daireFormu('d01')")
+    await yaz(a, d_petek='3')
+    await tikla(a, 'daire-kaydet', '#sheet-body')
+    esit(await a.js("daireBul('d01').petek"), 3, 'bilerek eski değere dönülmesi')
+    # Ayarlar'da yazı yazılırken gelen değişiklik
+    await a.js("YIGIN=[];sayfaCiz();S.tab='ayarlar';ciz();document.getElementById('ad-yaz').focus()")
+    await b.js("DB.ayarlar.aidat.kis=1600;kaydet()")
+    await b.esitle()
+    await a.esitle()
+    await yaz(a, ad_yaz='350')
+    await tikla(a, 'aidat-kaydet', '#main')
+    if await uyari(a):
+        await yine(a, 'aidat-kaydet', '#main')
+    esit(await a.js("[DB.ayarlar.aidat.yaz,DB.ayarlar.aidat.kis]"), [350, 1600], 'aidat ayarı')
+
+
+@deneme('Form açıkken silinen kayıt yeniden oluşmuyor')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await a.js("odemeFormu({id:'od0111k'})")
+    await b.js("odemeleriSil(o=>o.id==='od0111k');kaydet()")
+    await b.esitle()
+    await a.esitle()
+    await yaz(a, o_tutar='9.999')
+    await tikla(a, 'odeme-kaydet', '#sheet-body')
+    if await uyari(a):
+        await yine(a, 'odeme-kaydet')
+    esit(await a.js("[DB.odemeler.some(o=>o.id==='od0111k'||o.tutar===9999),YIGIN.length]"), [False, 0], 'silinen ödeme')
+
+
+@deneme('Yazı yazarken gelen kayıt kutuyu silmiyor')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await a.js("S.tab='daireler';ciz();var e=document.getElementById('arama');e.focus();e.value='3';e.dispatchEvent(new Event('input',{bubbles:true}))")
+    await b.js("daireBul('d03').kiraci='Yeni Ad';kaydet()")
+    await b.esitle()
+    await a.esitle()
+    esit(await a.js("[document.activeElement.id,document.getElementById('arama').value,daireBul('d03').kiraci]"), ['arama', '3', 'Yeni Ad'], 'yazarken')
+    await a.js("document.activeElement.blur()")
+    await a.bekle(400)
+    assert 'Yeni Ad' in await a.js("document.getElementById('main').innerText"), 'kutudan çıkınca yenilenmedi'
+
+
+@deneme('İki telefondan girilen aynı ödeme soruluyor (Y11)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    for t in (a, b):
+        await t.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}});EYLEM['hizli-odendi']({dataset:{id:'d02'}})")
+    await a.esitle()
+    await b.esitle()
+    await a.esitle()
+    await a.js("S.tab='ozet';ciz()")
+    esit(await a.js("ciftOdemeler().length"), 4, 'iki dairenin kira ve aidatı')
+    esit(await a.js("document.querySelectorAll('#main [data-act=cift-tamam]').length"), 4, 'karttaki soru')
+    await a.js("document.querySelector('#main [data-act=cift-sil]').click();EYLEM['onay-evet']()")
+    await a.js("while(document.querySelector('#main [data-act=cift-tamam]'))document.querySelector('#main [data-act=cift-tamam]').click()")
+    await a.esitle()
+    await b.esitle()
+    esit([await t.js("[ciftOdemeler().length,DB.odemeler.filter(o=>o.donem==='2026-12').length]") for t in (a, b)], [[0, 7], [0, 7]], 'cevaptan sonra')
+    v = ornek()
+    v['odemeler'] += [odeme('y1', 'd01', 'kira', '2026-12', 5000, '2026-12-15', kim='a@x', kayit='2026-12-15T10:00:00Z'), odeme('y2', 'd01', 'kira', '2026-12', 5000, '2026-12-16', kim='b@x', kayit='2026-12-16T10:00:00Z')]
+    t = await o.tel(v)
+    esit(await t.js("ciftOdemeler().length"), 0, 'iki yarım ödeme çift sayılmaz')
+
+
+@deneme('Eski sürüm kullanan telefon görünüyor, sürüm şartı eski telefonu durduruyor (O17)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await a.js("DB._tel=null;esitle()")
+    await a.esitle()
+    e = await Telefon('E', srv).ac(o.t, sayfa=ESKI, bas=srv.bas)
+    o.acik.append(e)
+    await e.giris('e@x')
+    await e.js("daireBul('d01').petek=5;kaydetYerel()")
+    await e.esitle()
+    await a.esitle()
+    esit(await a.js("[Object.keys(DB._eskiYazan).join(),senkHal().kod,daireBul('d01').petek]"), ['e@x', 'dikkat', 5], 'eski sürümle yazan')
+    await a.js("senkSayfasi()")
+    await a.bekle(200)
+    metin = await a.js("document.getElementById('sheet-body').innerText")
+    assert 'Eski sürümle kayıt gönderdi' in metin and metin.count('Güncel') == 2, metin[:400]
+    srv.en_az_surum = 63
+    await e.js("daireBul('d01').petek=6;kaydetYerel()")
+    await e.esitle()
+    esit(srv.belge('daireler', 'd01')['petek'], 5, 'kural eski sürümü durdurdu')
+    await e.git(YENI)
+    esit(await e.esitle(), 'tamam', 'güncellenen telefon')
+    await a.esitle()
+    esit(await a.js("[Object.keys(DB._eskiYazan).length,daireBul('d01').petek]"), [0, 6], 'güncellenince bekleyen kayıt gitti')
+    await a.js("DB.ayarlar.enAzSurum=80;kaydet()")
+    await a.js("window.__surum=80")
+    await a.esitle()
+    await b.js("daireBul('d02').petek=8;kaydet()")
+    r = await b.esitle()
+    assert 'Yenile' in r, r
+    esit([srv.belge('daireler', 'd02')['petek'], await b.js("daireBul('d02').petek")], [3, 8], 'eski düzendeki telefon göndermedi, kaydı duruyor')
+
+
+@deneme('Üst banttaki işaret: hiç giriş yok, internet yok, oturum kapalı')
+async def _(o):
+    t = await o.tel()
+    esit(await t.js("document.getElementById('senk-isaret').hidden"), True, 'giriş yapılmamış telefonda işaret')
+    srv, a, b = await o.ikili()
+    esit(await a.js("(e=>[e.hidden,e.className])(document.getElementById('senk-isaret'))"), [False, 'senk-isaret s-tamam'], 'eşitlendi')
+    a.cevrimdisi = True
+    await a.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}})")
+    await a.esitle()
+    esit(await a.js("[document.getElementById('senk-isaret').className,senkHal().baslik,senkHal().metin.slice(0,15)]"), ['senk-isaret s-bekliyor', 'İnternet yok', '2 kayıt bekliyo'], 'internet yok')
+    a.cevrimdisi, a.oturum_bozuk = False, True
+    await a.js("DB._oturum.bitis=0")
+    await a.esitle()
+    esit(await a.js("[document.getElementById('senk-isaret').className,senkHal().baslik,SENK.bekleyen]"), ['senk-isaret s-hata', 'Oturum kapandı', 2], 'oturum kapalı')
+    await a.js("EYLEM['hizli-odendi']({dataset:{id:'d02'}})")
+    await a.bekle(1900)
+    esit(await a.js("SENK.bekleyen"), 4, 'kapalıyken bekleyen')
+    a.oturum_bozuk = False
+    esit([await a.giris('a@x'), await a.js("SENK.giden")], ['birlesti', 4], 'yeniden giriş')
+    await b.esitle()
+    esit(await b.js("DB.odemeler.filter(o=>o.donem==='2026-12').length"), 4, 'öbür telefon')
+
+
+@deneme('Önceki sürüme dönülünce kayıt kaybolmuyor, toplu yazma olmuyor')
+async def _(o):
+    v = ornek()
+    v['konaklamalar'] = [konaklama('k0', '2026-12-10')]
+    srv, a, b = await o.ikili(v)
+    await a.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}});daireBul('d02').petek=6;DB.ayarlar.saat=9;kaydet()")
+    await a.esitle()
+    await b.esitle()
+    n = len(srv.yazilan)
+    await b.git(ESKI)
+    esit(await b.esitle(), 'tamam', 'eski sürümle eşitleme')
+    esit(yazilan(srv, 'B')[-1:] and srv.yazilan[n:], [], 'eski sürümün yazdığı')
+    await b.js("daireBul('d03').petek=2;kaydetYerel()")
+    await b.esitle()
+    await a.esitle()
+    esit(await a.js("[daireBul('d03').petek,daireBul('d02').petek,DB.odemeler.length,DB.konaklamalar.length]"), [2, 6, 112, 1], 'yeni sürümlü telefon')
+
+
+@deneme('Üç telefon rastgele işlem yapınca hepsi aynı kalıyor, kayıt eksilmiyor')
+async def _(o):
+    import rastgele
+    for tohum, kayip in ((7, True), (8, False)):
+        esit(await rastgele.dene(o.t, tohum, 110, kayip), [], 'tohum %d' % tohum)

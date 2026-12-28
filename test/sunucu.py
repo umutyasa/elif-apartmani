@@ -8,47 +8,93 @@ BUGUN = '2026-12-20T10:00:00'  # denemelerdeki "bugün"; gerçek takvimden bağ�
 
 
 class Sunucu:
-    """Firestore'un uygulamanın kullandığı kısmı: giriş, toplu yazma, 'şundan sonra değişenler' sorgusu."""
+    """Firestore'un uygulamanın kullandığı kısmı: giriş, koşullu toplu yazma, 'şundan sonra değişenler' sorgusu, belge okuma.
+    Hata biçimleri gerçeğiyle aynı: belge değişmişse 400 FAILED_PRECONDITION, varsa 409 ALREADY_EXISTS, sorgu hatası liste içinde."""
 
-    def __init__(s):
-        s.kol, s.n, s.yazilan = {}, 0, []
+    def __init__(s, tarih=BUGUN, bas=None):
+        s.kol, s.yazilan, s.bas, s.son = {}, [], bas or time.time(), None
+        s.t0 = datetime.datetime.fromisoformat(tarih) - datetime.timedelta(hours=3)  # telefonların saati Türkiye saati
+        s.gec_gorunen, s.en_az_surum, s.istekler = False, 0, 0
 
-    def simdi(s):
-        s.n += 1
-        return (datetime.datetime(2026, 12, 20) + datetime.timedelta(milliseconds=s.n)).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+    def an(s):
+        t = s.t0 + datetime.timedelta(seconds=time.time() - s.bas)
+        s.son = t if s.son is None or t > s.son else s.son + datetime.timedelta(microseconds=1000)
+        return s.son
+
+    @staticmethod
+    def yaz(t, basamak=6):
+        return t.strftime('%Y-%m-%dT%H:%M:%S.%f')[:20 + basamak].rstrip('0').rstrip('.') + 'Z'
 
     def belge(s, kol, kimlik):
         d = s.kol.get(kol, {}).get(kimlik)
         return None if not d or d['silindi'] else json.loads(d['json'])
 
+    def canli(s, kol):
+        return {k: json.loads(d['json']) for k, d in s.kol.get(kol, {}).items() if not d['silindi']}
+
+    @staticmethod
+    def hata(kod, durum, mesaj):
+        return kod, dict(error=dict(code=kod, status=durum, message=mesaj))
+
+    def disari(s, kol, kimlik, d):
+        return dict(name='projects/x/databases/(default)/documents/apartman/elif/%s/%s' % (kol, kimlik), createTime=d['ut'], updateTime=d['ut'],
+                    fields=dict(json=dict(stringValue=d['json']), kim=dict(stringValue=d['kim']), silindi=dict(booleanValue=d['silindi']), zaman=dict(timestampValue=d['zaman']),
+                                **({'surum': dict(integerValue=str(d['surum']))} if d['surum'] is not None else {})))
+
     def istek(s, tel, url, govde):
+        s.istekler += 1
+        kod, y = s._istek(tel, url, govde)
+        return kod, json.dumps(y)
+
+    def _istek(s, tel, url, govde):
         if 'signInWithPassword' in url:
             e = json.loads(govde)['email']
-            return 200, json.dumps(dict(email=e, localId=e, idToken='t-' + e, refreshToken='r-' + e, expiresIn='3600'))
+            return 200, dict(email=e, localId=e, idToken='t-' + e, refreshToken='r-' + e, expiresIn='3600')
         if 'securetoken' in url:
             if tel.oturum_bozuk:
-                return 400, json.dumps(dict(error=dict(message='TOKEN_EXPIRED')))
-            return 200, json.dumps(dict(id_token='t2', refresh_token='r2', expires_in='3600'))
+                return s.hata(400, 'INVALID_ARGUMENT', 'TOKEN_EXPIRED')
+            return 200, dict(id_token='t2', refresh_token='r2', expires_in='3600')
         if url.endswith(':commit'):
             yazilar = json.loads(govde)['writes']
             for x in yazilar:
-                boy = len(json.dumps(x['update']['fields'], ensure_ascii=False).encode())
-                if boy > 1048576:
-                    return 400, json.dumps(dict(error=dict(status='INVALID_ARGUMENT', message='Document exceeds the maximum allowed size')))
-            z = s.simdi()
+                kol, kimlik = x['update']['name'].split('/')[-2:]
+                f, eski, sart = x['update']['fields'], s.kol.get(kol, {}).get(kimlik), x.get('currentDocument')
+                if s.en_az_surum and int(f.get('surum', {}).get('integerValue', 0)) < s.en_az_surum:
+                    return s.hata(403, 'PERMISSION_DENIED', 'Missing or insufficient permissions.')
+                if len(json.dumps(f, ensure_ascii=False).encode()) > 1048576:
+                    return s.hata(400, 'INVALID_ARGUMENT', 'Document cannot be written because its size exceeds the maximum allowed size of 1,048,576 bytes.')
+                if sart and 'updateTime' in sart and (not eski or eski['ut'] != sart['updateTime']):
+                    return s.hata(400, 'FAILED_PRECONDITION', 'the stored version does not match the required base version')
+                if sart and sart.get('exists') is False and eski:
+                    return s.hata(409, 'ALREADY_EXISTS', 'Document already exists')
+            t = s.an()
+            z, sonuc = s.yaz(t, 3), []
             for x in yazilar:
                 kol, kimlik = x['update']['name'].split('/')[-2:]
                 f = x['update']['fields']
-                s.kol.setdefault(kol, {})[kimlik] = dict(json=f['json']['stringValue'], silindi=f['silindi']['booleanValue'], kim=f['kim']['stringValue'], zaman=z)
+                s.kol.setdefault(kol, {})[kimlik] = dict(json=f['json']['stringValue'], silindi=f['silindi']['booleanValue'], kim=f['kim']['stringValue'], zaman=z, ut=s.yaz(t),
+                                                         surum=int(f['surum']['integerValue']) if 'surum' in f else None, gizli=s.gec_gorunen)
                 s.yazilan.append((tel.ad, kol, kimlik))
-            return 200, '{}'
+                sonuc.append(dict(updateTime=s.yaz(t), transformResults=[dict(timestampValue=z)]))
+            return 200, dict(writeResults=sonuc, commitTime=s.yaz(t))
+        if url.endswith(':batchGet'):
+            z, l = s.yaz(s.an()), []
+            for ad in json.loads(govde)['documents']:
+                kol, kimlik = ad.split('/')[-2:]
+                d = s.kol.get(kol, {}).get(kimlik)
+                l.append(dict(found=s.disari(kol, kimlik, d), readTime=z) if d else dict(missing=ad, readTime=z))
+            return 200, l
         if url.endswith(':runQuery'):
-            q = json.loads(govde)['structuredQuery']
+            q, z = json.loads(govde)['structuredQuery'], s.yaz(s.an())
             kol = q['from'][0]['collectionId']
-            son = q.get('where', {}).get('fieldFilter', {}).get('value', {}).get('timestampValue', '')
-            l = sorted((d['zaman'], i, d) for i, d in s.kol.get(kol, {}).items() if d['zaman'] > son)
-            return 200, json.dumps([dict(document=dict(name='x/' + kol + '/' + i, fields=dict(json=dict(stringValue=d['json']), silindi=dict(booleanValue=d['silindi']), zaman=dict(timestampValue=z)))) for z, i, d in l])
-        return 404, '{}'
+            son = saniye(q.get('where', {}).get('fieldFilter', {}).get('value', {}).get('timestampValue', ''))
+            l = sorted((saniye(d['zaman']), i, d) for i, d in s.kol.get(kol, {}).items() if saniye(d['zaman']) > son and not d['gizli'])
+            return 200, [dict(document=s.disari(kol, i, d), readTime=z) for _, i, d in l] or [dict(readTime=z)]
+        return s.hata(404, 'NOT_FOUND', 'yok')
+
+
+def saniye(z):
+    return datetime.datetime.fromisoformat(z.replace('Z', '+00:00')).timestamp() if z else 0
 
 
 SAAT = """(()=>{const G=Date,fark=new G(%s).getTime()-%d;class D extends G{constructor(...a){if(a.length)super(...a);else super(G.now()+fark)}static now(){return G.now()+fark}}window.Date=D})();"""
@@ -56,7 +102,7 @@ KOPRU = """
 window.Android={
  load:()=>localStorage.getItem('__data')||'', save:(s)=>{localStorage.setItem('__data',s)},
  setReminders:(j)=>{window.__hat=j}, notificationLog:()=>'[]', setWidget:(j)=>{window.__kutucuk=j},
- openUrl:(u)=>{window.__url=u}, versionName:()=>'1.0.0', webVersion:()=>1, backupInfo:()=>'{}', notificationsAllowed:()=>true,
+ openUrl:(u)=>{window.__url=u}, versionName:()=>'1.0.0', webVersion:()=>window.__surum||70, backupInfo:()=>'{}', notificationsAllowed:()=>true,
  checkUpdate:()=>{}, copy:()=>{}, shareFile:(c,a,m)=>{window.__dosya={c,a,m}}, exportData:(c,a,m)=>{window.__dosya={c,a,m}},
  yazdir:(h)=>{window.__yazdir=h}, getLock:()=>false, lockAvailable:()=>true, setLock:()=>{}, bekleyenEylem:()=>'',
  http:(id,m,u,b,h)=>{pyHttp(u,b).then(r=>{window.onHttp(id,r.code,r.body)})}
@@ -68,6 +114,8 @@ class Telefon:
     def __init__(s, ad, sunucu):
         s.ad, s.sunucu = ad, sunucu
         s.gecikme, s.cevrimdisi, s.oturum_bozuk, s.kes_sonra = 0.01, False, False, None
+        s.yanit_kaybi = 0  # sıradaki şu kadar yazma sunucuya ulaşır ama yanıtı telefona dönmez
+        s.yanitsiz = False  # istek gider, hiç yanıt gelmez
         s.hatalar = []
 
     async def ac(s, tarayici, veri=None, tarih=BUGUN, w=360, h=740, ayar=None, sayfa=None, bas=None):
@@ -86,18 +134,28 @@ class Telefon:
         return s
 
     async def git(s, sayfa):
+        """Uygulamayı kapatıp açmak gibi. Tarayıcı yeni sayfada localStorage'ın eski halini verebildiği için kayıt elle taşınır."""
+        if s.pg.url.startswith('file:'):
+            kayit = await s.pg.evaluate("localStorage.getItem('__data')")
+            if kayit is not None:
+                await s.pg.add_init_script('localStorage.setItem("__data",%s);' % json.dumps(kayit))
         await s.pg.goto(pathlib.Path(sayfa).as_uri())
         await s.pg.wait_for_function("typeof baslat==='function'&&document.getElementById('main').children.length>0")
 
     async def _http(s, kaynak, url, govde):
         if s.kes_sonra is not None:
             s.kes_sonra -= 1
+        if s.yanitsiz:
+            await asyncio.sleep(3600)
         if s.cevrimdisi or (s.kes_sonra is not None and s.kes_sonra < 0):
             await asyncio.sleep(0.01)
             return dict(code=0, body='Unable to resolve host')
         await asyncio.sleep(s.gecikme / 2)
         kod, yanit = s.sunucu.istek(s, url, govde)
         await asyncio.sleep(s.gecikme / 2)
+        if s.yanit_kaybi and url.endswith(':commit'):
+            s.yanit_kaybi -= 1
+            return dict(code=0, body='timeout')
         return dict(code=kod, body=yanit)
 
     async def js(s, kod):

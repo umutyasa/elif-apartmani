@@ -1,0 +1,15 @@
+// Firebase'de yayında olan kural (24.10.2026). Depo herkese açık: e-postalar yazılmaz, yayındaki kuralda gerçek listeleri durur.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /apartman/elif/{kol}/{belge} {
+      allow read, write: if request.auth != null
+        && request.auth.token.email in ['<izinli e-postalar>'];
+    }
+  }
+}
+
+// Bütün telefonlar 63 ve üstüne geçince "allow read, write" yerine (eski sürümün ortak kayda yazmasını durdurur):
+//   allow read, delete: if request.auth != null && request.auth.token.email in [...];
+//   allow create, update: if request.auth != null && request.auth.token.email in [...]
+//     && request.resource.data.surum >= 63;
