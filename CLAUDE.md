@@ -50,6 +50,9 @@ Kiracı verisi bu depoda YOKTUR ve konmamalıdır (depo herkese açık). Veri ge
 - Depozito toplam borca sayılmaz. Kira artışları `kiraArtislari` geçmişiyle tutulur (eski aylar eski tutarda).
 - Hatırlatmalar: vade günü, sonra ödenmezse 3 günde bir; alınmamış depozito 10 günde bir.
 
+- Yarım form: `formHazirla/formOku/formYaz/taslakSakla` her kaydet düğmeli sayfada kendiliğinden çalışır (alanların `id`si olmalı); kayıt `kaydet()` ile olursa taslak silinir. Güncelleme sonrası kısa not `SURUM_NOTU` (yeni sürümde `id` ve satırlar değiştirilir).
+- Dışa aktarma `csvPaylas(satirlar, ad)` ile (Türkçe Excel: `;` ve ondalık virgül). Uzun listeler parça parça açılır.
+
 ## Kullanıcı tercihleri
 - Kopyalanacak her şey (bağlantı, metin, numara) mesajda kod bloğu içinde verilir.
 - Elektrik abone no zorunlu değil; telefonun yanında kopyalama düğmesi yok; toplu onay yok.

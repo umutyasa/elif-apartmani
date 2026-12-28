@@ -581,6 +581,77 @@ async def _(o):
     esit(await t.js("DB.odemeler[DB.odemeler.length-1].sekil"), '', 'hızlı kayıtta ödeme şekli')
 
 
+# ---------- Kullanım ----------
+@deneme('Yarım kalan form geri geliyor, kaydedince ve temizleyince gidiyor (O1)')
+async def _(o):
+    t = await o.tel()
+    await t.js("odemeFormu({daireId:'d01'})")
+    await yaz(t, o_tutar='1.234', o_not='yarım')
+    await t.js("document.querySelector('#o-tur [data-v=diger]').click();document.querySelector('#o-sekil [data-v=Banka]').click()")
+    await yaz(t, o_tutar='1.234')
+    await tikla(t, 'sheet-geri', '#sheet')
+    await t.git(YENI)
+    await t.js("odemeFormu({daireId:'d02'})")
+    esit(await t.js("[document.getElementById('o-not').value,!!document.querySelector('.taslak-bar')]"), ['', False], 'başka dairenin formu')
+    await t.js("YIGIN=[];sayfaCiz();odemeFormu({daireId:'d01'})")
+    esit(await t.js("[document.getElementById('o-tutar').value,document.getElementById('o-not').value,FORM.tur,FORM.sekil,!!document.querySelector('.taslak-bar')]"), ['1.234', 'yarım', 'diger', 'Banka', True], 'geri gelen')
+    await tikla(t, 'taslak-sil', '#sheet-body')
+    esit(await t.js("document.getElementById('o-not').value"), '', 'temizlenen')
+    await yaz(t, o_not='kayıt', o_tutar='500')
+    await tikla(t, 'odeme-kaydet', '#sheet-body')
+    if await uyari(t):
+        await yine(t, 'odeme-kaydet')
+    await t.js("odemeFormu({daireId:'d01'})")
+    esit(await t.js("!!document.querySelector('.taslak-bar')"), False, 'kaydedilen formun taslağı')
+    await tikla(t, 'sheet-geri', '#sheet')
+    esit(await t.js("Object.keys(taslaklar()).length"), 0, 'dokunulmayan formda taslak')
+
+
+@deneme('Sözleşme önizlemesinden dönünce yazılanlar, daire sayfasında kaydırma yeri duruyor (O2, D5)')
+async def _(o):
+    t = await o.tel()
+    await t.js("daireSayfasi('d01');document.getElementById('sheet-body').scrollTop=300;sozlesmeSayfasi('d01')")
+    await yaz(t, sz_demirbas='Kombi, ocak', sz_kira='15.000')
+    await tikla(t, 'sozlesme-onizle', '#sheet-body')
+    await tikla(t, 'sheet-geri', '#sheet')
+    esit(await t.js("['sz-demirbas','sz-kira'].map(i=>document.getElementById(i).value)"), ['Kombi, ocak', '15.000'], 'yazılanlar')
+    await tikla(t, 'sheet-geri', '#sheet')
+    esit(await t.js("document.getElementById('sheet-body').scrollTop"), 300, 'kaydırma yeri')
+
+
+@deneme('Geçmiş parça parça açılıyor, aya göre süzülüyor; dosyalarda ondalık virgül (N10, D8)')
+async def _(o):
+    v = ornek(12, 11)
+    v['odemeler'][0]['tutar'] = 10000.5
+    v['giderler'] = [dict(id='g', kat='su', tutar=12.5, tarih='2026-11-01', aciklama='a;b')]
+    v['konaklamalar'] = [konaklama('k1', '2026-12-10', '2026-12-12', '2026-12-12', alinan=1000)]
+    t = await o.tel(v)
+    await t.js("S.tab='gecmis';ciz()")
+    esit(await t.js("document.querySelectorAll('#main .od-row').length"), 100, 'ilk açılış')
+    await tikla(t, 'g-daha', '#main')
+    esit(await t.js("document.querySelectorAll('#main .od-row').length"), 200, 'devamı')
+    await t.js("DEGISIM['g-ay']({value:'2026-03'})")
+    esit(await t.js("document.querySelectorAll('#main .od-row').length"), 24, 'mart ödemeleri')
+    await t.js("S.raporYil=2026;raporCsv()")
+    assert '110000,5;' in await t.js("__dosya.c"), 'gelir dosyası'
+    await t.js("giderCsv()")
+    assert ';12,5;"a;b";' in await t.js("__dosya.c"), 'gider dosyası'
+    await t.js("gunlukCsv('2026')")
+    assert ';2;1500;3000;1000;2000;' in await t.js("__dosya.c"), 'Günlük dosyası'
+
+
+@deneme('Öğreticideki her adım yerini buluyor, sürüm notu bir kez çıkıyor (N12, G3)')
+async def _(o):
+    from veri import apartman
+    t = await o.tel(apartman())
+    esit(await t.js("""(()=>{var h=[];TURLAR.forEach((u,i)=>{EYLEM['tur-basla']({dataset:{v:i}});u.adim.forEach((a,n)=>{TURD={tur:u,i:n};turGoster();var e=document.querySelector(a.h);
+      if((!e||!e.getClientRects().length)&&!a.yoksa&&!a.ornekToast&&a.h!=='#toast')h.push(u.ad+': '+a.b)});turBitir()});return h})()"""), [], 'yeri bulunamayan adımlar')
+    await t.js("S.tab='ozet';ciz()")
+    await tikla(t, 'not-tamam', '#main')
+    await t.git(YENI)
+    esit(await t.js("!!document.querySelector('[data-act=not-tamam]')"), False, 'ikinci açılışta not')
+
+
 # ---------- Eşitleme ----------
 @deneme('Ödeme öbür telefona geçiyor')
 async def _(o):

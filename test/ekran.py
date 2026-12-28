@@ -39,6 +39,8 @@ async def tara(tarayici, yaz):
     for ad, w, h, tema, yazi in EKRANLAR:
         t = await Telefon(ad, Sunucu()).ac(tarayici, v, w=w, h=h, ayar={'elif-tema': tema, 'elif-yazi': yazi})
         await t.js("window.id='d02';window.bos='d04'")
+        # Dokunma alanını büyüten görünmez katman ölçüye karışmasın
+        await t.pg.add_style_tag(content='button::after,a.btn::after{display:none!important}')
         for s in SEKMELER:
             await t.js("YIGIN=[];sayfaCiz();S.tab='%s';ciz()" % s)
             n += 1

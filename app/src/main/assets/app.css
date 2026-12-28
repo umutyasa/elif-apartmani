@@ -1063,3 +1063,31 @@ body.koyu .e-1f464 { filter: brightness(2.4) saturate(.6); }
 .soluk { font-weight: 500; color: var(--muted); }
 .esk-dugme { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 0 8px; }
 .esk-dugme .link { min-height: 40px; }
+
+/* Yarım form, sürüm notu, geçmiş seçimi */
+.taslak-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-radius: 12px; background: var(--accent-soft); font-size: 15px; }
+.yeni-liste { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; }
+.gc-secim { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .gc-secim .daire-secici { min-width: 0; } .gc-secim select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.gc-secim .ds-ik { display: none; } .gc-secim .daire-secici select { padding-left: 14px; padding-right: 26px; }
+body.buyuk .gc-secim { grid-template-columns: 1fr; }
+
+/* Karşıtlık (en az 4,5) ve dokunma alanı (en az 44 piksel) */
+.row-main > .row-meta { opacity: 1; }
+.btn.wa-tam, .fp-alt .fp-paylas { background: linear-gradient(180deg, #1A8A47, #137038); }
+body .gb-kart .gb-eylem .btn.gb-wa.gb-wa { color: #0F7A3E; } body.koyu .gb-kart .gb-eylem .btn.gb-wa.gb-wa { color: #4CC38A; }
+body:not(.koyu) .petek-rozet { color: #A83508; } body:not(.koyu) .bk-sayi { color: color-mix(in srgb, var(--bk) 85%, black); }
+body.koyu .btn.ok, body.koyu .gb-kart .gb-eylem .btn.gb-odeme.gb-odeme { background: linear-gradient(180deg, #23784A, #1B623C); }
+.sub { opacity: 1; } .sub b { background: rgba(0, 0, 0, .2); } .top > .periodnav { background: rgba(0, 0, 0, .16); }
+.btn.small, .filter, .gc-ozet .filter, .gd-kat, .ts-sec button, .tk-gun { min-height: 44px; } .tk-gun { aspect-ratio: auto; }
+.link, .bell, .kopya-btn, .paid-btn, .wa-btn, .call-btn, .is-kutu, button.gb-cip, .periodnav button { position: relative; }
+.link::after, button.gb-cip::after { content: ''; position: absolute; inset: -10px -4px; }
+.bell::after, .kopya-btn::after, .paid-btn::after, .wa-btn::after, .call-btn::after { content: ''; position: absolute; inset: -4px; }
+.is-kutu::after { content: ''; position: absolute; inset: -8px; } .periodnav button::after { content: ''; position: absolute; inset: -3px 0; }
+
+/* Yatay telefon: üst ve alt bant küçülür */
+@media (orientation: landscape) and (max-height: 480px) {
+  .top { padding-top: 6px; padding-bottom: 6px; border-radius: 0 0 14px 14px; } .top > .periodnav { margin-top: 4px; } .top > .periodnav button { height: 34px; }
+  .top .logo { display: none; } .brand { font-size: 17px; } .bell { width: 34px; height: 34px; }
+  .tabs button { flex-direction: row; justify-content: center; gap: 4px; padding: 3px 0; min-height: 44px; } .tabs svg { padding: 3px 6px; width: 20px; height: 20px; }
+  .fab { height: 46px; bottom: 60px; } main { padding-bottom: 76px; } .sheet-head { padding-top: 6px; padding-bottom: 6px; }
+}

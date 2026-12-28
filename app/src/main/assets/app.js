@@ -77,6 +77,7 @@ function kaydetYerel() {
   } catch (e) { toast('Kaydedilemedi'); }
 }
 function kaydet() {
+  if (typeof document !== 'undefined' && CIZILI && YIGIN[YIGIN.length - 1] === CIZILI) taslakSil();
   if (typeof aradaBirlestir === 'function') aradaBirlestir();
   DB._sonKayit = Date.now();
   kaydetYerel();
@@ -696,6 +697,13 @@ function ciftKarti() {
     }).join('') + '</div><button type="button" class="btn ghost block" data-act="cift-tamam" data-id="' + o.id + '">İkisi de doğru</button></section>';
   }).join('');
 }
+/* Güncellemeden sonra bir kez görünen kısa not; yeni sürümde kimlik ve satırlar değiştirilir */
+var SURUM_NOTU = { id: '65', l: ['Üstteki bulut işareti kayıtların eşitlenip eşitlenmediğini gösterir.', 'Aidat ve kira, seçtiğiniz aydan itibaren değişir; eski aylar bozulmaz.', 'Kiracı çıkışında kalan borç ve depozito görünür, yanlış çıkış geri alınır.', 'Yarım bıraktığınız form yazdıklarınızla geri gelir.'] };
+function surumNotuKarti() {
+  var g = ''; try { g = localStorage.getItem('elif-not') || ''; } catch (e) { return ''; }
+  if (g === SURUM_NOTU.id || !DB.daireler.length) return '';
+  return '<section class="card">' + baslik('bilgi', 'Bu sürümde') + '<ul class="yeni-liste">' + SURUM_NOTU.l.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul><button type="button" class="btn ghost block" data-act="not-tamam">Tamam</button></section>';
+}
 function vOzet() {
   var ay = S.ay, bek = 0, od = 0, c = { odendi: 0, gecikti: 0, kismi: 0, bekliyor: 0, yok: 0, tanimsiz: 0 };
   daireler().forEach(function (d) {
@@ -729,7 +737,7 @@ function vOzet() {
     .filter(function (x) { return x && x.g <= 45; }).sort(function (a, b) { return a.g - b.g; });
   var depYok = daireler().filter(function (d) { return depozitoDurumu(d) === 'alinmadi'; });
   var depBilinmez = DB.daireler.filter(function (d) { return !d.bos && !depozitoDurumu(d); }).length;
-  var h = komutKarti() + (typeof kisaKim === 'function' ? ciftKarti() : '') + '<div class="gelismis">' + takvimKarti() + '</div>' + (eksikler.length ? '<section class="card"><div class="card-head">' + baslik('bilgi', 'Eksik bilgi') +
+  var h = komutKarti() + surumNotuKarti() + (typeof kisaKim === 'function' ? ciftKarti() : '') + '<div class="gelismis">' + takvimKarti() + '</div>' + (eksikler.length ? '<section class="card"><div class="card-head">' + baslik('bilgi', 'Eksik bilgi') +
     '<button type="button" class="link" data-act="abonelikler">Tamamla</button></div>' +
     '<p class="note warn">' + eksikler.join(', ') + ' girilmemiş.</p></section>' : '') +
     (artislar.length ? '<section class="card">' + baslik('artis', 'Kira artışı yaklaşanlar') + '<div class="list">' + artislar.map(function (x) {
@@ -1087,6 +1095,11 @@ function odemeSatiri(o, daireGoster) {
     (meta ? '<span class="row-meta">' + esc(meta) + '</span>' : '') + '</span>' +
     '<span class="row-end"><span class="amt">' + TL(o.tutar) + '</span></span></button>';
 }
+function aySecici() {
+  var g = {}; DB.odemeler.forEach(function (o) { if (o.tarih) g[o.tarih.slice(0, 7)] = 1; });
+  return '<label class="daire-secici' + (S.gAy ? ' secili' : '') + '">' + ikon('takvim', 'ds-ik') + '<select data-change="g-ay" aria-label="Ay seç"><option value="">Tüm aylar</option>' +
+    Object.keys(g).sort().reverse().map(function (a) { return '<option value="' + a + '"' + (a === S.gAy ? ' selected' : '') + '>' + ayAdi(a) + '</option>'; }).join('') + '</select><span class="ds-ok" aria-hidden="true">▾</span></label>';
+}
 function daireSecici(act, deger, hepsiMetni) {
   return '<label class="daire-secici' + (deger ? ' secili' : '') + '">' + ikon('kisi', 'ds-ik') +
     '<select data-change="' + act + '" aria-label="Daire seç"><option value="">' + hepsiMetni + '</option>' +
@@ -1098,6 +1111,7 @@ function vGecmis() {
   var l = DB.odemeler.filter(function (o) {
     if (S.gTur !== 'hepsi' && o.tur !== S.gTur) return false;
     if (S.gDaire && o.daireId !== S.gDaire) return false;
+    if (S.gAy && (o.tarih || '').slice(0, 7) !== S.gAy) return false;
     return true;
   }).sort(function (a, b) { return (b.tarih + b.kayit) < (a.tarih + a.kayit) ? -1 : 1; });
   var toplam = l.reduce(function (t, o) { return t + (+o.tutar || 0); }, 0);
@@ -1109,10 +1123,11 @@ function vGecmis() {
     '<div class="filters">' + [['hepsi', 'Hepsi'], ['kira', 'Kira'], ['aidat', 'Aidat'], ['komur', 'Kömür'], ['diger', 'Diğer']].map(function (x) {
       return '<button type="button" class="filter' + (S.gTur === x[0] ? ' on' : '') + '" data-act="g-tur-sec" data-v="' + x[0] + '">' + x[1] + '</button>';
     }).join('') + '</div>' +
-    daireSecici('g-daire', S.gDaire, 'Bütün daireler') + '</section>';
+    '<div class="gc-secim">' + daireSecici('g-daire', S.gDaire, 'Tüm daireler') + aySecici() + '</div></section>';
   if (!l.length) return h + bosDurum('fis', 'Bu seçime uyan ödeme yok.');
   var gunler = [], gun = null;
-  l.slice(0, 400).forEach(function (o) {
+  var kac = S.gSay || 100;
+  l.slice(0, kac).forEach(function (o) {
     if (!gun || gun.t !== o.tarih) { gun = { t: o.tarih, l: [], top: 0 }; gunler.push(gun); }
     gun.l.push(o); gun.top += +o.tutar || 0;
   });
@@ -1120,7 +1135,7 @@ function vGecmis() {
     h += '<div class="bk-gun gc-gun"><span>' + esc(gunBasligi(g.t)) + '</span><span>' + TL(g.top) + '</span></div>' +
       '<section class="card gc-kart"><div class="list">' + g.l.map(function (o) { return odemeSatiri(o, true); }).join('') + '</div></section>';
   });
-  if (l.length > 400) h += '<p class="note">Son 400 ödeme gösteriliyor. Eskiler için daire seçin.</p>';
+  if (l.length > kac) h += '<button type="button" class="btn ghost block" data-act="g-daha">Daha eski ' + Math.min(100, l.length - kac) + ' ödemeyi göster</button>';
   return h;
 }
 
@@ -1253,24 +1268,23 @@ function kopyaSatiri(ad, deger, telefon) {
 }
 var KOPYA_IKON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>';
 
+function abonelikListesi() {
+  var q = (S.aboneAra || '').trim().toLocaleLowerCase('tr');
+  return daireler().filter(function (d) { return !q || (d.no + ' ' + (d.kiraci || '') + ' ' + (d.elkAbone || '') + ' ' + (d.suAbone || '')).toLocaleLowerCase('tr').indexOf(q) >= 0; }).map(function (d) {
+    return '<div class="row abone-row"><button type="button" class="no" data-act="daire-ac" data-id="' + d.id + '">' + esc(d.no) + '</button>' +
+      '<span class="row-main"><span class="row-title">' + esc(d.bos ? bosAdi(d) : (d.kiraci || 'Kiracı girilmemiş')) + '</span>' +
+      aboneSatiri('Elektrik', 'Elektrik abone no', d.elkAbone) + aboneSatiri('Su', 'Su abone no', d.suAbone) + '</span></div>';
+  }).join('') || bosDurum('ara', 'Aramaya uyan daire yok.');
+}
 function abonelikSayfasi() {
+  S.aboneAra = '';
   sayfaAc({
     baslik: function () { return 'Abonelikler'; },
     ciz: function () {
-      var l = daireler(), eksik = 0;
-      var h = '' +
-        '<section class="card"><div class="list">';
-      l.forEach(function (d) {
-        if (!d.elkAbone && !d.elkTesisat) eksik++;
-        h += '<div class="row abone-row">' +
-          '<button type="button" class="no" data-act="daire-ac" data-id="' + d.id + '">' + esc(d.no) + '</button>' +
-          '<span class="row-main"><span class="row-title">' + esc(d.bos ? bosAdi(d) : (d.kiraci || 'Kiracı girilmemiş')) + '</span>' +
-          aboneSatiri('Elektrik', 'Elektrik abone no', d.elkAbone) + aboneSatiri('Tesisat', 'Elektrik tesisat no', d.elkTesisat) + aboneSatiri('Su', 'Su abone no', d.suAbone) +
-          '</span></div>';
-      });
-      h += '</div></section>';
-      if (eksik) h += '<p class="note">' + eksik + ' dairenin abone numarası girilmemiş. Daireye dokunup Düzenle ile ekleyebilirsiniz.</p>';
-      return h;
+      var eksik = DB.daireler.filter(function (d) { return !d.elkAbone && !d.ortak; }).length;
+      return '<input id="abone-ara" type="search" placeholder="Daire no, kiracı ya da abone no ara" aria-label="Aboneliklerde ara" value="' + esc(S.aboneAra) + '">' +
+        '<section class="card"><div class="list" id="abone-liste">' + abonelikListesi() + '</div></section>' +
+        (eksik ? '<p class="note">' + eksik + ' dairenin elektrik abone numarası girilmemiş. Daireye dokunup Düzenle ile ekleyebilirsiniz.</p>' : '');
     }
   });
 }
@@ -1308,18 +1322,80 @@ function basiliTutKur() {
 
 /* ---------- Tam ekran sayfalar ---------- */
 var YIGIN = [];
-function sayfaAc(s) { YIGIN.push(s); sayfaCiz(); tazele($('#sheet'), 1); }
+function sayfaAc(s) { YIGIN.push(s); sayfaCiz(); taslakGetir(s); tazele($('#sheet'), 1); }
+/* ---------- Yarım kalan form ---------- */
+/* Formda yalnız değiştirilen alanlar tutulur. Geri dönülürse ya da uygulama kapanırsa bu telefonda bir gün saklanır; aynı form açılınca geri gelir, kaydedince silinir. */
+var CIZILI = null, TASLAK = null, TASLAK_ZAMAN = null;
+function taslaklar() {
+  if (TASLAK) return TASLAK;
+  try { TASLAK = JSON.parse(localStorage.getItem('elif-taslak') || '{}') || {}; } catch (e) { TASLAK = {}; }
+  Object.keys(TASLAK).forEach(function (k) { if (Date.now() - TASLAK[k].z > 86400000) delete TASLAK[k]; });
+  return TASLAK;
+}
+function taslakYaz() { try { localStorage.setItem('elif-taslak', JSON.stringify(taslaklar())); } catch (e) { /* yoksay */ } }
+function formAlani() {
+  return [].slice.call(document.querySelectorAll('#sheet-body input[id],#sheet-body textarea[id],#sheet-body select[id]')).filter(function (e) { return !/^(file|password|search)$/.test(e.type) && e.id !== 'sz-tc'; });
+}
+function formSecim() { return [].slice.call(document.querySelectorAll('#sheet-body .seg button.on,#sheet-body .gd-kat.on')).map(function (b) { return b.dataset.act + '=' + b.dataset.v; }); }
+function alanDeger(e) { return e.type === 'checkbox' ? (e.checked ? '1' : '') : e.value; }
+function formHazirla(s) {
+  formAlani().forEach(function (e) { e.dataset.ilk = alanDeger(e); });
+  s._secim = formSecim();
+  var b = document.querySelector('#sheet-body [data-act$="kaydet"]'), o = document.getElementById('o-daire');
+  s._anahtar = b ? [s.baslik(), JSON.stringify(b.dataset), o ? (FORM && FORM.id || o.value) : ''].join('|') : '';
+}
+function formOku(s) {
+  var d = {}, n = 0;
+  formAlani().forEach(function (e) { if (e.dataset.ilk !== undefined && alanDeger(e) !== e.dataset.ilk) { d[e.id] = alanDeger(e); n++; } });
+  var se = formSecim(), sec = se.filter(function (x) { return (s._secim || []).indexOf(x) < 0; });
+  return n || sec.length ? { d: d, s: sec } : null;
+}
+function formYaz(v) {
+  if (!v) return;
+  (v.s || []).forEach(function (x) {
+    var p = x.split('='), b = [].slice.call(document.querySelectorAll('#sheet-body [data-act="' + p[0] + '"]')).filter(function (e) { return e.dataset.v === p[1]; })[0];
+    if (b && !b.classList.contains('on') && EYLEM[p[0]]) EYLEM[p[0]](b);
+  });
+  Object.keys(v.d).forEach(function (id) {
+    var e = document.getElementById(id); if (!e || !e.closest('#sheet-body')) return;
+    if (e.type === 'checkbox') e.checked = !!v.d[id]; else e.value = v.d[id];
+    e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+function taslakSakla(haber) {
+  var s = CIZILI; if (!s || !s._anahtar || YIGIN[YIGIN.length - 1] !== s) return;
+  var v = formOku(s), t = taslaklar();
+  if (v) { t[s._anahtar] = { z: Date.now(), v: v }; if (haber) toast('Yazdıklarınız saklandı, formu yeniden açınca gelir'); }
+  else if (t[s._anahtar] && !haber) delete t[s._anahtar];
+  taslakYaz();
+}
+function taslakSil(s) {
+  s = s || CIZILI; if (!s) return;
+  s._deger = null; clearTimeout(TASLAK_ZAMAN);
+  if (s._anahtar && taslaklar()[s._anahtar]) { delete TASLAK[s._anahtar]; taslakYaz(); }
+  if (s === CIZILI) formHazirla(s);
+}
+function taslakGetir(s) {
+  var t = s._anahtar && taslaklar()[s._anahtar]; if (!t) return;
+  formYaz(t.v);
+  var b = document.createElement('div'); b.className = 'taslak-bar';
+  b.innerHTML = '<span>Yarım kalan yazınız geri geldi</span><button type="button" class="link" data-act="taslak-sil">Temizle</button>';
+  document.getElementById('sheet-body').insertBefore(b, document.getElementById('sheet-body').firstChild);
+}
 function sayfaKapat() { YIGIN.pop(); sayfaCiz(); if (YIGIN.length) tazele($('#sheet'), -1); }
 function sayfaCiz() {
   var el = $('#sheet');
-  if (!YIGIN.length) { el.hidden = true; return; }
+  var body = $('#sheet-body');
+  /* Üstüne sayfa açılan form ve kaydırma yeri, geri dönülünce olduğu gibi durur */
+  if (CIZILI) { CIZILI._y = body.scrollTop; if (YIGIN.indexOf(CIZILI) >= 0) CIZILI._deger = formOku(CIZILI); }
+  if (!YIGIN.length) { el.hidden = true; CIZILI = null; return; }
   var s = YIGIN[YIGIN.length - 1];
   $('#sheet-title').innerHTML = resimli(esc(s.baslik()));
-  var body = $('#sheet-body');
   body.innerHTML = resimli(s.ciz());
-  body.scrollTop = 0;
   el.hidden = false;
   if (s.hazir) s.hazir();
+  CIZILI = s; formHazirla(s); formYaz(s._deger);
+  body.scrollTop = s._y || 0;
   var ba = document.getElementById('b-ara'); if (ba && S.bAra) ba.value = S.bAra;
 }
 function yenile() { ciz(); if (YIGIN.length) sayfaCiz(); }
@@ -1400,8 +1476,8 @@ function daireSayfasi(id) {
         '</div></section>';
 
       if (d.bos && !d.ortak) h += bosDaireKarti(d);
-      h += '<section class="card">' + baslik('kisi', 'Kiracı') + '<dl class="kv">' +
-        (d.bos || d.kiraci ? '' : '<dt>Ad soyad</dt>' + bos()) +
+      if (!d.bos) h += '<section class="card">' + baslik('kisi', 'Kiracı') + '<dl class="kv">' +
+        (d.kiraci ? '' : '<dt>Ad soyad</dt>' + bos()) +
         '<dt>Telefon</dt>' + (d.telefon && !d.bos ? '<dd><span class="kopya" data-kopya="' + esc(d.telefon) + '" data-ad="Telefon">' + esc(d.telefon) + '</span></dd>' : bos(d.bos ? '–' : '')) +
         '<dt>Giriş tarihi</dt>' + (d.bos ? bos('–') : '<dd>' + esc(d.girisTarihi ? tarihAdi(d.girisTarihi) : ayAdi(baslangicAyi(d))) + '</dd>') +
         '<dt>Depozito</dt>' + (d.bos ? bos('–') : depozitoDurumu(d) === 'alinmadi' ? '<dd class="missing bad">Alınmadı</dd>'
@@ -1410,9 +1486,9 @@ function daireSayfasi(id) {
 
       h += '<section class="card">' + baslik('para', 'Kira ve aidat') + '<dl class="kv">' +
         '<dt>Aylık kira</dt>' + (+d.kira ? '<dd>' + TL(d.kira) + '</dd>' : bos()) +
-        '<dt>Aidat</dt>' + (d.bos ? bos('–') : '<dd>' + aidatMetin + '</dd>') +
+        (d.bos ? '' : '<dt>Aidat</dt><dd>' + aidatMetin + '</dd>') +
         (sonrakiArtis(d) ? '<dt>Sonraki kira artışı</dt><dd>' + esc(tarihAdi(sonrakiArtis(d))) + (artisYapildiMi(d, sonrakiArtis(d)) ? ' ✓' : '') + '</dd>' : '') +
-        '<dt>Geciken</dt><dd style="color:' + (borcTop ? 'var(--bad)' : 'var(--ok)') + '">' + (borcTop ? TL(borcTop) : 'Yok') + '</dd>' +
+        (d.bos ? '' : '<dt>Geciken</dt><dd style="color:' + (borcTop ? 'var(--bad)' : 'var(--ok)') + '">' + (borcTop ? TL(borcTop) : 'Yok') + '</dd>') +
         (fazlaTop ? '<dt>Fazla ödeme (alacağı)</dt><dd><button type="button" class="link" data-act="fazla" data-id="' + d.id + '">' + TL(fazlaTop) + '</button></dd>' : '') +
         '</dl></section>';
 
@@ -1940,17 +2016,20 @@ function bildirimGruplu(l, tarihAl, saatAl) {
 function bildirimListesiHtml() {
   var q = (S.bAra || '').trim().toLocaleLowerCase('tr');
   var uyar = function (x) { return !q || (x.baslik + ' ' + x.metin).toLocaleLowerCase('tr').indexOf(q) >= 0; };
+  var kac = S.bSay || 15;
   if (S.bSekme === 'yaklasan') {
-    var y = hatirlatmaListesi().filter(uyar).slice(0, 60);
+    var y = hatirlatmaListesi().filter(uyar);
     if (!y.length) return bosDurum(q ? 'ara' : 'zil', q ? 'Aramaya uyan bildirim yok.' : 'Önümüzdeki 90 gün için planlanmış bildirim yok.');
-    return bildirimGruplu(y, function (x) { return x.tarih; }, function () { return pad(DB.ayarlar.saat) + ':00'; });
+    return bildirimGruplu(y.slice(0, kac), function (x) { return x.tarih; }, function () { return pad(DB.ayarlar.saat) + ':00'; }) +
+      (y.length > kac ? '<button type="button" class="btn ghost block" data-act="b-daha">Sonrakileri göster</button>' : '');
   }
   var l = bildirimKaydi().filter(uyar);
   if (!l.length) return bosDurum(q ? 'ara' : 'zil', q ? 'Aramaya uyan bildirim yok.' : 'Henüz gönderilmiş bildirim yok. Gelen her bildirim burada saklanır.');
-  return bildirimGruplu(l, function (x) { return (x.zaman || '').slice(0, 10); }, function (x) { return (x.zaman || '').slice(11, 16); });
+  return bildirimGruplu(l.slice(0, kac), function (x) { return (x.zaman || '').slice(0, 10); }, function (x) { return (x.zaman || '').slice(11, 16); }) +
+    (l.length > kac ? '<button type="button" class="btn ghost block" data-act="b-daha">Daha eskileri göster</button>' : '');
 }
 function bildirimSayfasi() {
-  S.bSekme = S.bSekme || 'gecmis'; S.bAra = '';
+  S.bSekme = S.bSekme || 'gecmis'; S.bAra = ''; S.bSay = 0;
   var l = bildirimKaydi();
   if (l.length && l[0].zaman) { DB.ayarlar.bildirimGoruldu = l[0].zaman; kaydet(); bildirimRozeti(); }
   sayfaAc({
@@ -2291,10 +2370,13 @@ var EYLEM = {
       odemeleriSil(function (o) { return o.id === id; }); kaydet(); sayfaKapat(); yenile(); toast('Ödeme silindi. 30 gün içinde Geçmiş → Silinenler’den geri getirilebilir.');
     });
   },
+  'not-tamam': function () { try { localStorage.setItem('elif-not', SURUM_NOTU.id); } catch (e) { /* yoksay */ } ciz(); },
   'cift-tamam': function (el) {
     var c = ciftOdemeler().filter(function (l) { return l.some(function (o) { return o.id === el.dataset.id; }); })[0];
     (c || []).forEach(function (o) { o.ciftOlur = 1; }); kaydet(); ciz(); toast('Tamam, iki ödeme de kaldı');
   },
+  'g-daha': function () { var y = window.scrollY; S.gSay = (S.gSay || 100) + 100; ciz(); window.scrollTo(0, y); },
+  'b-daha': function () { S.bSay = (S.bSay || 15) + 25; var b = document.getElementById('b-liste'); if (b) b.innerHTML = resimli(bildirimListesiHtml()); },
   'geri-al': function () { var f = toastGeriAl; toastGeriAl = null; $('#toast').hidden = true; if (f) f(); },
   'toast-ek': function () { var f = toastEk && toastEk.fn; toastEk = null; $('#toast').hidden = true; if (f) f(); },
   'kiraci-yeni': function (el) { daireFormu(el.dataset.id, true); },
@@ -2359,7 +2441,8 @@ var EYLEM = {
     });
   },
   'onay-evet': function () { var s = YIGIN[YIGIN.length - 1]; if (s && s.onay) s.onay(); },
-  'sheet-geri': function () { sayfaKapat(); yenile(); },
+  'sheet-geri': function () { taslakSakla(true); sayfaKapat(); yenile(); },
+  'taslak-sil': function () { taslakSil(); CIZILI = null; sayfaCiz(); toast('Form temizlendi'); },
   'hatirlat-gun': function (el) {
     var v = +el.dataset.v, l = (DB.ayarlar.hatirlatGun || []).slice(), i = l.indexOf(v);
     if (i >= 0) l.splice(i, 1); else l.push(v);
@@ -2451,7 +2534,8 @@ var EYLEM = {
 var DEGISIM = {
   'g-tur': function (el) { S.gTur = el.value; ciz(); },
   'g-tur-sec': function (el) { S.gTur = el.dataset.v; ciz(); },
-  'g-daire': function (el) { S.gDaire = el.value; ciz(); },
+  'g-daire': function (el) { S.gDaire = el.value; S.gSay = 0; ciz(); },
+  'g-ay': function (el) { S.gAy = el.value; S.gSay = 0; ciz(); },
   'rapor-daire': function (el) { S.raporDaire = el.value; sayfaCiz(); },
   'a-gecikme': function (el) { var v = +el.value; DB.ayarlar.gecikme = v > 0; if (v) DB.ayarlar.gecikmeSiklik = v; kaydet(); ciz(); },
   'a-saat': function (el) { DB.ayarlar.saat = +el.value; kaydet(); toast('Bildirimler her gün ' + pad(el.value) + ':00 civarında gelir'); }
@@ -2465,7 +2549,7 @@ W.onBackupFolder = function () {
 };
 W.onBack = function () {
   if (typeof TURD !== 'undefined' && TURD) { turBitir(); return true; }
-  if (YIGIN.length) { sayfaKapat(); yenile(); return true; }
+  if (YIGIN.length) { taslakSakla(true); sayfaKapat(); yenile(); return true; }
   if (S.tab !== 'ozet') { S.tab = 'ozet'; ciz(); return true; }
   return false;
 };
@@ -2490,13 +2574,16 @@ function baslat() {
     var el = e.target.closest('[data-change]');
     if (el && DEGISIM[el.dataset.change]) DEGISIM[el.dataset.change](el);
   });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) taslakSakla(); });
   document.addEventListener('input', function (e) {
     uyariKaldir();
+    if (e.target.closest && e.target.closest('#sheet-body')) { clearTimeout(TASLAK_ZAMAN); TASLAK_ZAMAN = setTimeout(function () { taslakSakla(); }, 600); }
     if (e.target.id === 'b-ara') {
       S.bAra = e.target.value;
       var bl = document.getElementById('b-liste');
       if (bl) bl.innerHTML = bildirimListesiHtml();
     }
+    if (e.target.id === 'abone-ara') { S.aboneAra = e.target.value; var al = document.getElementById('abone-liste'); if (al) al.innerHTML = abonelikListesi(); }
     if (e.target.id === 'arama') {
       S.arama = e.target.value;
       var l = document.getElementById('daire-listesi');
@@ -2661,6 +2748,26 @@ function grafikEtkilesim() {
     });
   }
 }
+/* Excel (Türkçe) dosyası: noktalı virgül ayraç, ondalık virgül */
+function csvPaylas(sat, ad) {
+  var csv = '\ufeff' + sat.map(function (r) {
+    return r.map(function (v) {
+      if (typeof v === 'number') return String(Math.round(v * 100) / 100).replace('.', ',');
+      v = String(v == null ? '' : v); if (/^[=@]/.test(v)) v = "'" + v;
+      return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    }).join(';');
+  }).join('\r\n');
+  if (BR && BR.shareFile) BR.shareFile(csv, ad, 'text/csv'); else dosyaKaydet(csv, ad, 'text/csv');
+}
+function giderCsv() {
+  var ad = {}; GIDER_KAT.forEach(function (k) { ad[k[0]] = k[1]; });
+  csvPaylas([['Tarih', 'Tür', 'Tutar', 'Açıklama', 'Giren']].concat(DB.giderler.slice().sort(function (a, b) { return a.tarih < b.tarih ? -1 : 1; }).map(function (g) { return [g.tarih, ad[g.kat] || g.kat, +g.tutar || 0, g.aciklama || '', kisaKim(g.kim)]; })), 'elif-apartmani-giderler-' + bugun() + '.csv');
+}
+function gunlukCsv(y) {
+  csvPaylas([['Daire', 'Misafir', 'Giriş', 'Çıkış', y + ' gecesi', 'Gecelik ücret', y + ' kazancı', y + ' alınan', y + ' kalan', 'Not']].concat(konKapsam(y).slice().sort(function (a, b) { return a.giris < b.giris ? -1 : 1; }).map(function (k) {
+    return [k.daire, k.ad || '', k.giris, k.cikti || k.cikis || '', konGeceKap(k, y), +k.ucret || 0, konKazanc(k, y), konAlinan(k, y), konKalanKap(k, y), k.not || ''];
+  })), 'elif-apartmani-gunluk-' + y + '.csv');
+}
 function raporCsv() {
   var y = String(S.raporYil), sat = [['Daire', 'Kiracı', 'Kira', 'Aidat', 'Kömür', 'Diğer', 'Toplam']], m = {};
   DB.odemeler.forEach(function (o) {
@@ -2672,9 +2779,7 @@ function raporCsv() {
     var r = m[d.id]; if (!r) return;
     sat.push([d.no, d.kiraci || '', r.kira, r.aidat, r.komur, r.diger, r.kira + r.aidat + r.komur + r.diger]);
   });
-  var csv = '﻿' + sat.map(function (r) { return r.map(function (v) { return String(v).replace(/;/g, ','); }).join(';'); }).join('\r\n');
-  if (BR && BR.shareFile) BR.shareFile(csv, 'elif-apartmani-gelir-' + y + '.csv', 'text/csv');
-  else dosyaKaydet(csv, 'elif-apartmani-gelir-' + y + '.csv', 'text/csv');
+  csvPaylas(sat, 'elif-apartmani-gelir-' + y + '.csv');
 }
 
 /* ---------- 3) Arıza / iş defteri ---------- */
@@ -2792,6 +2897,8 @@ Object.assign(EYLEM, {
   'rapor-yil': function (el) { S.raporYil += +el.dataset.v; sayfaCiz(); },
   'rapor-daire-sec': function (el) { S.raporDaire = el.dataset.id; sayfaCiz(); },
   'rapor-csv': raporCsv,
+  'gider-csv': giderCsv,
+  'gunluk-csv': function (el) { gunlukCsv(el.dataset.v); },
   'isler': function () { islerSayfasi(); },
   'is-yeni': function (el) { var top = YIGIN[YIGIN.length - 1]; isFormu(null, el.dataset.daire || (top && top.daireId) || ''); },
   'is-duzenle': function (el) { isFormu(el.dataset.id); },
@@ -2882,7 +2989,7 @@ function giderlerSayfasi() {
       var y = bugun().slice(0, 4), l = DB.giderler.slice().sort(function (a, b) { return (b.tarih + (b.kayit || '')) < (a.tarih + (a.kayit || '')) ? -1 : 1; });
       var buYil = giderToplam(function (g) { return (g.tarih || '').slice(0, 4) === y; });
       var h = '<section class="card gc-ozet"><div class="gc-toplam"><span><b class="bad">' + TL(buYil) + '</b><small>' + y + ' yılı giderleri</small></span></div>' +
-        '<button type="button" class="btn block" data-act="gider-yeni">+ Gider ekle</button></section>';
+        '<button type="button" class="btn block" data-act="gider-yeni">+ Gider ekle</button>' + (l.length ? '<button type="button" class="btn ghost block" data-act="gider-csv">Excel’e aktar</button>' : '') + '</section>';
       if (!l.length) return h + bosDurum('fis', 'Henüz gider girilmemiş. Kömür alımı, tamir, ortak elektrik gibi harcamaları buraya ekleyin.');
       var gun = null;
       l.forEach(function (g) {
@@ -3313,6 +3420,8 @@ var REHBER = [
     ['Kaydederken sarı uyarı çıktı, ne yapmalıyım?', 'Ay zaten ödenmişse, tutar kalandan fazlaysa ya da çok düşükse, tarih ileriyse uygulama kaydetmeden önce uyarır. Doğruysa “Yine de kaydet”e dokunun; yanlışsa alanı düzeltin, uyarı kendiliğinden kalkar.', ''],
     ['Kiracıya “ödemeniz alındı” mesajı nasıl gönderilir?', 'Ödemeyi kaydedince altta yeşil “Kiracıya bildir” çıkar; dokununca WhatsApp hazır mesajla açılır. Sonradan göndermek için Geçmiş’te ödemeye dokunun.', ''],
     ['Geçmiş ayları tek tek mi gireceğim?', 'Hayır. Daireye girin → en alttaki “Geçmişi toplu gir” ile seçtiğiniz aylar tek seferde ödendi olarak kaydedilir.', 'sekme:daireler'],
+    ['Formu yarım bıraktım, yazdıklarım gitti mi?', 'Hayır. Aynı formu bir gün içinde yeniden açınca yazdıklarınız geri gelir. İstemezseniz formun üstündeki “Temizle”ye dokunun.'],
+    ['Eski bir ödemeyi nasıl bulurum?', 'Geçmiş sayfasında daireyi ya da ayı seçin; en alttaki düğme daha eski ödemeleri getirir.', 'sekme:gecmis'],
     ['Hızlı kayıt kutusu nasıl kullanılır?', 'Özet’in en üstündeki kutuya daire numarasıyla yazın: “3 ödedi” o dairenin bekleyen kira ve aidatını, “12 kömür 5000” kömür ödemesini, “7 kira 8000” kira ödemesini kaydeder. Kaydetmeden önce sorar. Klavyenin mikrofonuyla sesle de yazabilirsiniz.', 'sekme:ozet'],
     ['Gecikenlere toplu hatırlatma nasıl yapılır?', 'Özet’teki “Ödemesi geciken” kartında “Sırayla hatırlat”a dokunun. Her dairenin yanındaki yeşil düğme WhatsApp’ı hazır mesajla açar; gönderip dönünce sıradaki daire öne çıkar. Bugün hatırlatılanların yanında yeşil onay olur, üç telefonda da görünür.', 'sekme:ozet'],
     ['Ödemesi geciken kiracıya nasıl hatırlatırım?', 'Daireye girin → yeşil WhatsApp düğmesi. Ödenmemiş aylar ve tutarlar mesaja kendiliğinden yazılır.', 'sekme:daireler']
@@ -3343,7 +3452,7 @@ var REHBER = [
     ['Gider nasıl eklenir?', 'Geçmiş → kırmızı “Giderler” → “Gider ekle”. Kategori, tutar, tarih ve açıklama yazın.', 'giderler'],
     ['Net kazancı nerede görürüm?', 'Geçmiş → “Rapor”. “Gelir – gider” kartında toplam tahsilat, giderler ve net kazanç vardır.', 'rapor'],
     ['Tek bir dairenin grafiğini nasıl görürüm?', 'Rapor sayfasının üstündeki daire seçiciden daireyi seçin ya da “Daire daire kira geliri” listesinde daireye dokunun.', 'rapor'],
-    ['Muhasebeciye liste nasıl verilir?', 'Rapor sayfasının en altındaki “Excel için dışa aktar”. Her yıl 1 Mart’ta geçen yılın kira geliri ayrıca hatırlatılır.', 'rapor']
+    ['Muhasebeciye liste nasıl verilir?', 'Rapor sayfasının en altındaki “Excel için dışa aktar”. Giderler ve Günlük yıllık özetinde de aynı düğme vardır. Her yıl 1 Mart’ta geçen yılın kira geliri ayrıca hatırlatılır.', 'rapor']
   ] },
   { k: 'Bildirimler', ik: 'zil', l: [
     ['Bildirimler ne zaman gelir?', 'Kira ödeme günü (her ayın 15’i), ödenmezse 3 günde bir; alınmamış depozito 10 günde bir; kira artışından 30 ve 7 gün önce; her ayın 20’sinde ay özeti.', 'bildirimler'],
@@ -3445,7 +3554,7 @@ Object.assign(EYLEM, {
 /* ---------- Öğretici: ekranı karartıp ilgili düğmeyi gösteren adım adım turlar ---------- */
 var TURLAR = [
   { ad: 'Uygulamayı tanıyın', ik: 'bina', renk: 'mavi', adim: [
-    { sekme: 'ozet', h: '#tabs', b: 'Alt menü', m: 'Özet, Daireler, Kömür, Geçmiş ve Ayarlar sayfaları arasında buradan geçersiniz.' },
+    { sekme: 'ozet', h: '#tabs', b: 'Alt menü', m: 'Özet, Daireler, Kömür, Geçmiş, Günlük ve Ayarlar sayfaları arasında buradan geçersiniz.' },
     { sekme: 'ozet', h: '#periodnav', b: 'Ay seçimi', m: 'Ok tuşlarıyla önceki ya da sonraki aya geçin. Daireler listesi seçtiğiniz ayın ödemelerini gösterir.' },
     { sekme: 'ozet', h: '#main .takvim', b: 'Takvim', m: 'Seçili ayın takvimi. Renkli noktalar o gün olanları gösterir; bir güne dokununca ayrıntısı altta açılır.' },
     { sekme: 'ozet', h: '#main .card + .card', b: 'Özet kartları', m: 'Eksik bilgiler, yaklaşan kira artışları, depozitolar ve bu ayın toplamı burada toplanır. Karta dokunarak ayrıntıya geçebilirsiniz.' },
@@ -3482,6 +3591,21 @@ var TURLAR = [
     { sekme: 'ayarlar', h: '#a-saat', b: 'Bildirim saati', m: 'Hatırlatmaların hangi saatte geleceğini buradan seçin.' },
     { sekme: 'ayarlar', h: '[data-act=yazi-boyu]', b: 'Yazı boyutu', m: 'Yazılar küçük geliyorsa Büyük ya da Çok büyük seçin. Yalnızca bu telefonu etkiler.', ust: true },
     { sekme: 'ayarlar', h: '[data-act=bildirim-dene]', b: 'Deneme bildirimi', m: 'Bildirimlerin çalıştığını görmek için dokunun.' }
+  ] },
+  { ad: 'Günübirlik (Günlük)', ik: 'anahtar', renk: 'yesil', adim: [
+    { sekme: 'gunluk', h: '#main .gb-ozet', b: 'Ayın özeti', m: 'Kazanılan, tahsil edilen ve alınmayan para. Kutuya dokununca o tutarı oluşturan konaklamalar açılır.' },
+    { sekme: 'gunluk', h: '#fab', b: 'Konaklama ekle', m: 'Misafirin dairesini, giriş gününü ve gecelik ücretini yazın. Çıkış günü belli değilse boş bırakın.' },
+    { sekme: 'gunluk', h: '#main .gb-kart', b: 'Misafir kartı', m: '“Ödeme al” ile aldığınız parayı yazın, misafir çıkınca “Çıktı”ya dokunun. Karta dokununca bilgileri düzeltebilirsiniz.', yoksa: 'Konaklama ekleyince misafirin kartı burada görünür; “Ödeme al” ve “Çıktı” düğmeleri kartın altındadır.' }
+  ] },
+  { ad: 'Kiracı giriş ve çıkışı', ik: 'giris', renk: 'mor', adim: [
+    { sekme: 'daireler', ac: 1, h: '#sheet [data-act=teslim-yeni]', b: 'Teslim kaydı', m: 'Kiracı girerken anahtar, sayaç, oda durumu ve fotoğrafları kaydedin. Çıkışta girişle karşılaştırılır.', yoksa: 'Teslim kayıtları daire sayfasının alt kısmındadır. Sade modda görünmez.' },
+    { sekme: 'daireler', ac: 1, h: '#sheet [data-act=sozlesme]', b: 'Kira sözleşmesi', m: 'Bilgiler hazır gelir; önizleyip PDF olarak kaydedin ya da yazdırın.', yoksa: 'Kira sözleşmesi düğmesi dolu dairenin sayfasındadır. Sade modda görünmez.' },
+    { sekme: 'daireler', ac: 1, h: '#sheet [data-act=kiraci-cikis]', b: 'Kiracı çıktı', m: 'Kalan borcu ve depozitoyu gösterir, çıkışı kaydeder. Yanlışsa daire sayfasındaki “Çıkışı geri al” ile dönülür.', yoksa: 'Kiracı çıktı düğmesi dolu dairenin sayfasındadır.' }
+  ] },
+  { ad: 'Ortak kayıt ve yedek', ik: 'bulut', renk: 'mavi', adim: [
+    { sekme: 'ayarlar', h: '#senk-isaret', b: 'Bulut işareti', m: 'Onay varsa bütün kayıtlar eşitlenmiştir. Sarı ya da kırmızıysa dokunup nedenine bakın.', yoksa: 'Ayarlar → Ortak kullanım bölümünden giriş yapınca saatin yanında bulut işareti çıkar.' },
+    { sekme: 'ayarlar', h: '[data-act=yedek-al]', b: 'Yedek', m: 'Bütün kayıtları tek dosyaya kaydeder. Ayda bir alıp telefon dışında saklayın.' },
+    { sekme: 'ayarlar', h: '[data-act=kontrol]', b: 'Kayıtları kontrol et', m: 'Çift ya da fazla ödemeleri ve arada unutulan ayları listeler.' }
   ] }
 ];
 var TURD = null;  /* tur durumu (TUR ödeme türü adlarıdır, karıştırma) */
@@ -3501,6 +3625,8 @@ function turGoster() {
   var t = TURD, a = t.tur.adim[t.i], kok = document.documentElement;
   document.body.classList.add('turda');
   if (S.tab !== a.sekme) { S.tab = a.sekme; ciz(); }
+  if (a.ac && !YIGIN.length) { var dd = daireler().filter(function (d) { return !d.bos; })[0]; if (dd) daireSayfasi(dd.id); }
+  else if (!a.ac && YIGIN.length) { YIGIN = []; sayfaCiz(); }
   var perde = document.getElementById('tur-perde');
   if (!perde) {
     perde = document.createElement('div'); perde.id = 'tur-perde';
@@ -3549,6 +3675,7 @@ function turGoster() {
 }
 function turBitir() {
   TURD = null; document.body.classList.remove('turda');
+  if (YIGIN.length) { YIGIN = []; sayfaCiz(); }
   var p = document.getElementById('tur-perde'); if (p) p.remove();
   var t = document.getElementById('toast'); if (t) t.hidden = true;
   window.scrollTo(0, 0);
@@ -3558,7 +3685,7 @@ Object.assign(EYLEM, {
   'tur-basla': function (el) {
     YIGIN = []; sayfaCiz();
     TURD = { tur: TURLAR[+el.dataset.v], i: 0 };
-    setTimeout(turGoster, 60);
+    setTimeout(function () { if (TURD) turGoster(); }, 60);
   }
 });
 
@@ -4276,13 +4403,13 @@ function vGunluk() {
   var cikan = l.filter(function (k) { return konDurum(k) === 'bitti' && k.cikti.slice(0, 7) === ay; });
   var eski = l.filter(function (k) { return konDurum(k) === 'bitti' && konKalan(k) > 0 && k.cikti.slice(0, 7) < ay; });
   var ayL = konKapsam(ay), kaz = konTopla(ayL, konKazanc, ay), gece = konTopla(ayL, konGeceKap, ay);
-  function git(h, cls, metin) { return '<button type="button" class="gb-cip ' + cls + '" data-act="kon-git" data-hedef="' + h + '">' + metin + '</button>'; }
+  function git(h, cls, metin) { if (/ 0 /.test(metin)) return '<span class="gb-cip gri">' + metin + '</span>'; return '<button type="button" class="gb-cip ' + cls + '" data-act="kon-git" data-hedef="' + h + '">' + metin + '</button>'; }
   var h = '<section class="card gb-ozet"><h2 class="gb-baslik">🏨 ' + esc(ayAdi(ay)) + ' özeti</h2>' + konKutular(kaz, konTopla(ayL, konAlinan, ay), konTopla(ayL, konKalanKap, ay), ay) +
     '<div class="gb-cipler gb-sayac">' + git('gb-dolu', 'yesil', '🟢 ' + dolu.length + ' dolu') + git('gb-rez', 'mavi', '🔵 ' + gelen.length + ' rezervasyon') +
     git('gb-cikan', 'gri', '⚪ ' + cikan.length + ' çıktı') + '<span class="gb-cip gri">🌙 ' + gece + ' gece</span></div></section>';
   h += konBolum('🟢', 'Şu an kalanlar', dolu, true, l.length ? 'Şu an kalan misafir yok.' : 'Henüz kayıt yok. Sağ alttaki “+ Konaklama” ile ekleyin.', 'gb-dolu', ay);
-  h += konBolum('🔵', 'Rezervasyonlar', gelen, true, 'Yaklaşan rezervasyon yok.', 'gb-rez', ay);
-  h += konBolum('⚪', ayAdi(ay) + ' çıkanlar', cikan, true, 'Bu ay çıkan misafir yok.', 'gb-cikan', ay);
+  if (gelen.length) h += konBolum('🔵', 'Rezervasyonlar', gelen, true, 'Yaklaşan rezervasyon yok.', 'gb-rez', ay);
+  if (cikan.length) h += konBolum('⚪', ayAdi(ay) + ' çıkanlar', cikan, true, 'Bu ay çıkan misafir yok.', 'gb-cikan', ay);
   h += konBolum('⏳', 'Önceki aylardan alınmayan', eski, true);
   h += gunlukYillikKart(ay.slice(0, 4));
   return h;
@@ -4307,7 +4434,7 @@ function gunlukYillikKart(y) {
     '<h3 class="section-title">🏠 Daire daire</h3><div class="list">' + dl.map(function (d) {
       return '<div class="rapor-satir"><span class="no gb-no">' + esc(d.no) + '</span><span class="row-main"><span class="row-title">' + d.gece + ' gece <small class="muted">· ' + d.adet + ' konaklama</small></span>' +
         '<span class="mini-bar"><i style="width:' + Math.max(2, Math.round(d.gelir / enCok * 100)) + '%"></i></span></span><span class="amt">' + TL(d.gelir) + '</span></div>';
-    }).join('') + '</div></section>';
+    }).join('') + '</div><button type="button" class="btn ghost block" data-act="gunluk-csv" data-v="' + y + '">Excel’e aktar</button></section>';
 }
 function konFormu(kid) {
   var k = kid ? (DB.konaklamalar || []).filter(function (x) { return x.id === kid; })[0] : null;

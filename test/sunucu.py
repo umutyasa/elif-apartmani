@@ -140,9 +140,8 @@ class Telefon:
     async def git(s, sayfa):
         """Uygulamayı kapatıp açmak gibi. Tarayıcı yeni sayfada localStorage'ın eski halini verebildiği için kayıt elle taşınır."""
         if s.pg.url.startswith('file:'):
-            kayit = await s.pg.evaluate("localStorage.getItem('__data')")
-            if kayit is not None:
-                await s.pg.add_init_script('localStorage.setItem("__data",%s);' % json.dumps(kayit))
+            kayit = await s.pg.evaluate("JSON.stringify(localStorage)")
+            await s.pg.add_init_script('if(window===top){var k_=JSON.parse(%s);localStorage.clear();for(var a_ in k_)localStorage.setItem(a_,k_[a_])}' % json.dumps(kayit))
         await s.pg.goto(pathlib.Path(sayfa).as_uri())
         await s.pg.wait_for_function("typeof baslat==='function'&&document.getElementById('main').children.length>0")
 
