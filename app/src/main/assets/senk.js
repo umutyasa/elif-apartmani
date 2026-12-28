@@ -208,6 +208,7 @@ function duzNesne(x) { return !!x && typeof x === 'object' && !Array.isArray(x);
 var OGE_ANAHTARI = {
   komur: function (x) { return x.sezon; },
   kiraArtislari: function (x) { return x.ay; },
+  aidatGecmis: function (x) { return x.ay; },
   eskiKiracilar: function (x) { return (x.ad || '') + '|' + (x.giris || ''); },
   fotolar: function (x) { return x.ad; }
 };
@@ -225,6 +226,7 @@ function diziHaritasi(alan, l) {
   });
   return { m: m, sira: sira };
 }
+function odTop(l) { return (l || []).reduce(function (t, o) { return t + (+o.tutar || 0); }, 0); }
 /* a: taban, y: bu telefondaki, u: sunucudaki. iz.yerel: aynı alan iki yerde değiştiyse hangisi daha yeni */
 function birlestir(alan, a, y, u, iz) {
   /* Günlük'te iki telefondan alınan para toplanır (tutarlar aynı olsa da iki ayrı ödemedir) */
@@ -240,6 +242,11 @@ function birlestir(alan, a, y, u, iz) {
       s = birlestir(k, ta[k], y[k], u[k], yeniIz);
       if (s !== undefined) m[k] = s;
     });
+    /* Günlük: ödemeler tek tek birleşir; toptan yazılmış kısım ayrıca hesaplanır, aynı ödeme iki kez sayılmaz */
+    if (m.odemeler && 'alinan' in m && Array.isArray(m.odemeler)) {
+      var toptan = function (x) { return (+x.alinan || 0) - odTop(x.odemeler); }, t = toptan(y), v = toptan(u), z = duzNesne(a) ? toptan(a) : t;
+      m.alinan = Math.max(0, (t === z ? v : v === z ? t : t + v - z) + odTop(m.odemeler));
+    }
     return m;
   }
   if (Array.isArray(y) && Array.isArray(u)) return diziBirlestir(alan, Array.isArray(a) ? a : [], y, u, iz);
@@ -263,7 +270,7 @@ function diziBirlestir(alan, a, y, u, iz) {
   return l;
 }
 /* Bir telefonda kiracı çıkışı yapılmış, öbüründe o kiracının bilgisi değişmişse: kiracı bilgileri karışmaz, çıkış geçerli olur */
-var KIRACI_ALANI = ['kiraci', 'telefon', 'telefon2', 'tc', 'baslangic', 'girisTarihi', 'sozlesmeBas', 'sozlesmeBit', 'kefilAd', 'kefilTel', 'kiraciNot', 'depozito', 'depozitoAlindi', 'depozitoDurum', 'bos'];
+var KIRACI_ALANI = ['kiraci', 'telefon', 'telefon2', 'tc', 'baslangic', 'girisTarihi', 'sozlesmeBas', 'sozlesmeBit', 'kefilAd', 'kefilTel', 'kiraciNot', 'depozito', 'depozitoAlindi', 'depozitoDurum', 'bos', 'bosBas', 'takipBas'];
 function daireTamamla(a, y, u, m) {
   function cikis(d) { return (d && d.eskiKiracilar || []).length; }
   var n = cikis(a), cy = cikis(y) > n, cu = cikis(u) > n;

@@ -16,6 +16,9 @@ SAYFALAR = [
     ('Alınmayan listesi', "konListeSayfasi('kalan','2026-12')"), ('Kazanılan listesi (yıl)', "konListeSayfasi('kaz','2026')"), ('Konaklama ödemesi', "EYLEM['kon-odeme']({dataset:{k:'k0'}})"),
     ('Kira sorusu açık', "daireFormu(id);var e=document.getElementById('d-kira');e.value='99.999';e.dispatchEvent(new Event('input',{bubbles:true}))"),
     ('Ödeme uyarısı', "var o=DB.odemeler[0];odemeFormu({daireId:o.daireId,tur:o.tur,ay:o.donem});document.getElementById('o-tutar').value='1.234.567';odemeKaydet()"),
+    ('Kayıt kontrolü', "DB.odemeler.push(Object.assign({},DB.odemeler[0],{id:'c1'}),Object.assign({},DB.odemeler[1],{id:'c2',daireId:'yok'}));DB.daireler[1].tc='1';IDX=null;kontrolSayfasi()"),
+    ('Eski kiracılı daire', "var d=daireBul(id);d.eskiKiracilar=[{ad:'Çok Uzun Soyadlı Eski Kiracısıoğulları',giris:'2024-01',cikis:'2025-01',telefon:'05000000009',depozito:12500,depozitoDurum:'alindi',depozitoIade:null,komurKalan:[{sezon:'2024-2025',kalan:29502}],onceki:{kira:1}}];daireSayfasi(id)"),
+    ('Eski kiracı dökümü', "dokumSayfasi(id,'2024-01|2025-01')"), ('Depozito iadesi', "depozitoIadeSayfasi(id,'2024-01|2025-01')"),
     ('Ortak kayıt', "DB._oturum={email:'uzun.bir.eposta.adresi@x'};DB._yansi={daireler:{d02:'{}'}};DB._eskiYazan={'b@x':'2026-12-20T07:00:00Z'};DB._cakisma=[{z:Date.now(),kol:'daireler',id:'d02',alan:'kira',kalan:'12000',giden:'11500'}];SENK.hatali={'daireler/d05':{oz:1,mesaj:FOTO_COK}};SENK.telefonlar=[{id:'c1',kim:'a@x',surum:60,zaman:'2026-12-20T07:00:00Z'}];DB._ek={n:1,odemeler:[DB.odemeler[0]]};senkSayfasi();DB._oturum=DB._yansi=null;DB._eskiYazan={};DB._cakisma=[];SENK.hatali={};delete DB._ek"),
     ('Onay', "onayla('Bu ödeme kaydı silinecek.','Ödemeyi sil',function(){})"),
 ]

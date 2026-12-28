@@ -31,12 +31,12 @@ window.F={
  ozet:()=>{var s=l=>l.slice().sort((a,b)=>String(a.id||a.sezon).localeCompare(String(b.id||b.sezon))).map(kanon),a=Object.assign({},DB.ayarlar);delete a.bildirimGoruldu;
    return {daireler:s(DB.daireler),odemeler:s(DB.odemeler),notlar:s(DB.notlar),silinenler:s(DB.silinenler),konaklamalar:s(DB.konaklamalar),giderler:s(DB.giderler),komur:s(DB.komur),ayarlar:[kanon(a)]}}
 };
-window.KON_ODE=window.KON_ODE||function(o,t){o.alinan=(+o.alinan||0)+t;degDamga(o)};1
+window.KON_ODE=function(o,t){konOdemeEkle(o,t)};1
 """
 
 
 async def dene(tarayici, tohum, n, kayip=True):
-    """kayip: yanıtı yolda kaybolan yazmalar da olsun (bunlarda Günlük ödemesi girilmez; bkz. Aşama 4, ödemelerin tek tek yazılması)."""
+    """kayip: yanıtı yolda kaybolan yazmalar da olsun."""
     R = random.Random(tohum)
     v = ornek(6, 3)
     v['konaklamalar'] = [konaklama('k%d' % i, '2026-12-1%d' % i) for i in range(3)]
@@ -80,7 +80,7 @@ async def dene(tarayici, tohum, n, kayip=True):
             i = yeni('t'); var['teslim'].add((did, i)); await t.js("F.teslim('%s','%s')" % (did, i))
         elif z < .60:
             i = yeni('kk'); var['konaklamalar'].add(i); alinan[i] = 0; await t.js("F.kon('%s')" % i)
-        elif z < .68 and not kayip:
+        elif z < .68:
             i, tutar = sec('konaklamalar'), R.randint(1, 9) * 10
             if await t.js("F.konOde('%s',%d)" % (i, tutar)): alinan[i] += tutar
         elif z < .72:

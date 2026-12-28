@@ -356,7 +356,7 @@ async def _(o):
 async def _(o):
     t = await o.tel()
     await t.js("S.tab='ayarlar';ciz()")
-    await yaz(t, ad_kis='1.600')
+    await yaz(t, ad_kis='1.600', ad_duz=True)
     await tikla(t, 'aidat-kaydet', '#main')
     u = await uyari(t)
     # 5 daire × (Ocak, Şubat, Mart, Nisan, Ekim, Kasım) ödenmişti; Aralık zaten borçluydu
@@ -459,6 +459,126 @@ async def _(o):
     await a.esitle()
     await b.esitle()
     esit([await a.js("DB.konaklamalar[0].alinan"), await b.js("DB.konaklamalar[0].alinan")], [1500, 1500], 'geri alınan ödeme, öbür telefonun 500’ü kalmalı')
+
+
+# ---------- Para hesabı ve kiracı dönemi ----------
+@deneme('Aidat seçilen aydan değişiyor, önceki aylar eski tutarda kalıyor (Y6)')
+async def _(o):
+    t = await o.tel()
+    await t.js("S.tab='ayarlar';ciz()")
+    await yaz(t, ad_kis='1.600', ad_yaz='400', ad_ay='2027-01')
+    await tikla(t, 'aidat-kaydet', '#main')
+    esit(await uyari(t), '', 'geçmişi etkilemeyen değişiklikte uyarı')
+    esit(await t.js("['2026-07','2026-12','2027-01','2027-06'].map(a=>aidatTutar(daireBul('d01'),a))"), [300, 1300, 1600, 400], 'aylara göre aidat')
+    await yaz(t, ad_kis='1.700', ad_ay='2026-11')
+    await tikla(t, 'aidat-kaydet', '#main')
+    assert 'ödenmiş 5 ay' in await uyari(t), 'ödenmiş Kasım uyarısı: ' + await uyari(t)
+    await yine(t, 'aidat-kaydet', '#main')
+    esit(await t.js("['2026-10','2026-11','2027-01'].map(a=>aidatTutar(daireBul('d01'),a))"), [1300, 1700, 1700], 'daha erken aydan başlatınca')
+    await yaz(t, ad_kis='1.800', ad_duz=True)
+    await tikla(t, 'aidat-kaydet', '#main')
+    if await uyari(t):
+        await yine(t, 'aidat-kaydet', '#main')
+    esit(await t.js("['2026-10','2026-11'].map(a=>aidatTutar(daireBul('d01'),a))"), [1300, 1800], 'düzeltme yalnız son dönemi düzeltir')
+
+
+@deneme('Ay ortası çıkışta gün hesabı, depozito ve kömür kaydı; çıkış geri alınınca her şey aynı')
+async def _(o):
+    v = ornek()
+    v['komur'] = [dict(sezon='2026-2027', tonFiyati=10000, petekKg=600, yuvarla=0, sonOdeme='', toplamTon=0, daireler={})]
+    v['daireler'][0]['kiraArtislari'] = [dict(ay='2026-06', eski=9000, yeni=10000)]
+    t = await o.tel(v)
+    once = await t.js("JSON.stringify(daireBul('d01'))")
+    await t.js("daireSayfasi('d01');kiraciCikisSayfasi('d01')")
+    metin = await t.js("document.getElementById('c-ozet').innerText")
+    assert '18.000' in metin and '10.000' in metin, metin
+    await yaz(t, c_tarih='2026-12-10')
+    await t.js("document.querySelector('#c-gun button').click()")
+    esit(await t.js("document.getElementById('c-kira').value"), '3226', '10 günlük kira')
+    await yaz(t, c_iade='4.000', c_kesinti='boya')
+    await tikla(t, 'cikis-kaydet', '#sheet-body')
+    esit(await t.js("(d=>[d.bos,kiraDurum(d,'2026-12').kira.beklenen,kiraDurum(d,'2026-11').kalan,d.eskiKiracilar[0].komurKalan[0].kalan,depozitoMetni(d.eskiKiracilar[0]),bosBaslangic(d)])(daireBul('d01'))"),
+         [True, 3226, 0, 18000, 'Depozito iadesi 4.000 ₺, kesinti 6.000 ₺ (boya)', '2026-12-11'], 'çıkıştan sonra')
+    await tikla(t, 'cikis-geri', '#sheet-body')
+    await t.js("EYLEM['onay-evet']()")
+    sonra = json.loads(await t.js("JSON.stringify(daireBul('d01'))"))
+    fark = {k: (json.loads(once).get(k), sonra.get(k)) for k in sonra if json.loads(once).get(k, '') != sonra[k] and sonra[k] not in ('', [], {}, False)}
+    esit(fark, {}, 'geri alınan çıkış')
+    esit(await t.js("kiraDurum(daireBul('d01'),'2026-12').kira.beklenen"), 10000, 'aralık kirası')
+
+
+@deneme('Yeni kiracının ilk ayı gün hesabıyla yazılabiliyor')
+async def _(o):
+    v = ornek()
+    v['daireler'][0].update(bos=True, kiraci='', girisTarihi='', baslangic='', eskiKiracilar=[dict(ad='Eski', giris='2026-01', cikis='2026-11')])
+    t = await o.tel(v)
+    await t.js("daireFormu('d01',true)")
+    await yaz(t, d_kiraci='Yeni', d_kira='12.000', d_bas='2026-12-21')
+    await t.js("document.querySelector('#ilk-gun button').click()")
+    await tikla(t, 'daire-kaydet', '#sheet-body')
+    esit(await t.js("['2026-11','2026-12','2027-01'].map(a=>kiraTekDurum(daireBul('d01'),a).beklenen)"), [10000, 4258, 12000], 'aylara göre kira')
+
+
+@deneme('Çıkan kiracının borcu yeni kiracıya yazılmıyor, dökümler ayrı (K4, Y8, E1)')
+async def _(o):
+    v = ornek(5, 10)
+    v['daireler'][0].update(kiraci='Yeni Kişi', girisTarihi='2026-12-01', baslangic='2026-12', eskiKiracilar=[dict(ad='Eski Kişi', telefon='05000000008', giris='2026-01', cikis='2026-11', depozito=9000, depozitoDurum='alindi', depozitoIade=None)])
+    v['odemeler'] += [odeme('y1', 'd01', 'kira', '2026-12', 10000, '2026-12-15'), odeme('ko', 'd01', 'komur', '2026-2027', 700, '2026-10-20'), odeme('ky', 'd01', 'komur', '2026-2027', 800, '2026-12-15')]
+    t = await o.tel(v)
+    esit(await t.js("[kiraciBorclari(daireBul('d01')).length,borcKalemleri(daireBul('d01')).filter(x=>/Kasım/.test(x.metin)).length,eskiKiraciBorcu(daireBul('d01'),daireBul('d01').eskiKiracilar[0])]"), [1, 0, 11300], 'borçlar')
+    esit(await t.js("[dokumVerisi(daireBul('d01')),dokumVerisi(daireBul('d01'),'2026-01|2026-11')].map(v=>[v.ad,v.top.kira,v.top.komur,v.borc])"), [['Yeni Kişi', 10000, 800, 1300], ['Eski Kişi', 100000, 700, 11300]], 'dökümler')
+    assert 'Eski Kişi, çıktı' in await t.js("JSON.stringify(hatirlatmaListesi().filter(x=>x.tur==='kira-gec'))"), 'gecikme bildiriminde eski kiracının adı yok'
+
+
+@deneme('Fazla ödeme görünüyor ve onayla sonraki açık aya geçiyor (O5, G2)')
+async def _(o):
+    v = ornek()
+    v['odemeler'] += [odeme('f1', 'd01', 'kira', '2026-11', 4000, '2026-11-20'), odeme('yok', 'silinmis', 'kira', '2026-11', 5, '2026-11-20'), odeme('c1', 'd02', 'kira', '2026-10', 10000, '2026-10-20')]
+    v['odemeler'] = [x for x in v['odemeler'] if x['id'] != 'od0305k']
+    v['daireler'][3]['tc'] = '1'
+    t = await o.tel(v)
+    top = await t.js("DB.odemeler.reduce((a,x)=>a+x.tutar,0)")
+    await t.js("kontrolSayfasi()")
+    esit(await t.js("kayitKontrol().map(g=>g.b+' '+g.l.length)"), ['İki kez girilmiş olabilir 1', 'Fazla ödeme 2', 'Arada açık kalan aylar 1', 'Dairesi silinmiş 1'], 'bulunanlar')
+    await t.js("document.querySelector('[data-act=fazla-tasi][data-id=d01]').click();EYLEM['onay-evet']()")
+    esit(await t.js("[fazlaOdemeler(daireBul('d01')).length,kiraDurum(daireBul('d01'),'2026-12').kira.kalan,DB.odemeler.reduce((a,x)=>a+x.tutar,0)]"), [0, 6000, top], 'taşınınca')
+    await t.js("document.querySelector('[data-act=kimlik-sil]').click();EYLEM['onay-evet']()")
+    esit(await t.js("kimlikKalanlar().length"), 0, 'kimlik bilgisi')
+    t2 = await o.tel(ornek())
+    esit(await t2.js("kayitKontrol().length"), 0, 'temiz kayıtta bulgu')
+
+
+@deneme('Kira artışı: yapılmayan listede kalıyor, yanlış artış siliniyor, yasal sınır aşılmıyor (Y12, N23, O16)')
+async def _(o):
+    v = ornek()
+    v['ayarlar']['tufe'] = 33.33
+    v['daireler'][0].update(girisTarihi='2024-08-15', baslangic='2024-08', takipBas='2026-01')
+    v['daireler'][1].update(girisTarihi='2025-01-15', baslangic='2025-01', takipBas='2026-01', kira=10020)
+    t = await o.tel(v)
+    esit(await t.js("[sonrakiArtis(daireBul('d01')),oneriKira(daireBul('d02'))]"), ['2026-08-15', 13350], 'geçmiş artış ve öneri')
+    assert 10020 * 1.3333 >= 13350
+    await t.js("artisSayfasi('d01');document.querySelector('[data-act=artis-yok]').click()")
+    esit(await t.js("sonrakiArtis(daireBul('d01'))"), '2027-08-15', 'bu yıl yok denince')
+    await t.js("toastGeriAl()")
+    esit(await t.js("sonrakiArtis(daireBul('d01'))"), '2026-08-15', 'geri alınca')
+    await t.js("kiraDegistir(daireBul('d01'),13000,'2026-12');kaydet();daireSayfasi('d01');document.querySelector('[data-act=artis-sil]').click();EYLEM['onay-evet']()")
+    esit(await t.js("[daireBul('d01').kira,daireBul('d01').kiraArtislari.length]"), [10000, 0], 'silinen artış')
+
+
+@deneme('Günlük ödemeleri tek tek yazılıyor, silinince tutar düşüyor (O6); ödeme şekli kendiliğinden seçilmiyor (Y13)')
+async def _(o):
+    v = ornek()
+    v['konaklamalar'] = [konaklama('k1', '2026-12-10', alinan=1000)]
+    t = await o.tel(v)
+    await t.js("EYLEM['kon-odeme']({dataset:{k:'k1'}})")
+    await yaz(t, ko_tutar='2.000')
+    await t.js("document.querySelector('#ko-sekil [data-v=Banka]').click()")
+    await tikla(t, 'kon-odeme-kaydet', '#sheet-body')
+    esit(await t.js("(k=>[k.alinan,k.odemeler.map(o=>o.tutar+o.sekil).join()])(DB.konaklamalar[0])"), [3000, '2000Banka'], 'ödeme')
+    await t.js("EYLEM['kon-odeme']({dataset:{k:'k1'}});document.querySelector('[data-act=kon-odeme-sil]').click();EYLEM['onay-evet']()")
+    esit(await t.js("(k=>[k.alinan,k.odemeler.length])(DB.konaklamalar[0])"), [1000, 0], 'silinince')
+    await t.js("YIGIN=[];EYLEM['hizli-odendi']({dataset:{id:'d01'}})")
+    esit(await t.js("DB.odemeler[DB.odemeler.length-1].sekil"), '', 'hızlı kayıtta ödeme şekli')
 
 
 # ---------- Eşitleme ----------
@@ -881,6 +1001,7 @@ async def _(o):
     await a.esitle()
     e = await Telefon('E', srv).ac(o.t, sayfa=ESKI, bas=srv.bas)
     o.acik.append(e)
+    e.surumsuz = True
     await e.giris('e@x')
     await e.js("daireBul('d01').petek=5;kaydetYerel()")
     await e.esitle()
@@ -889,12 +1010,13 @@ async def _(o):
     await a.js("senkSayfasi()")
     await a.bekle(200)
     metin = await a.js("document.getElementById('sheet-body').innerText")
-    assert 'Eski sürümle kayıt gönderdi' in metin and metin.count('Güncel') == 2, metin[:400]
+    assert 'Eski sürümle kayıt gönderdi' in metin and 'bu telefon' in metin, metin[:400]
     srv.en_az_surum = 63
     await e.js("daireBul('d01').petek=6;kaydetYerel()")
     await e.esitle()
     esit(srv.belge('daireler', 'd01')['petek'], 5, 'kural eski sürümü durdurdu')
     await e.git(YENI)
+    e.surumsuz = False
     esit(await e.esitle(), 'tamam', 'güncellenen telefon')
     await a.esitle()
     esit(await a.js("[Object.keys(DB._eskiYazan).length,daireBul('d01').petek]"), [0, 6], 'güncellenince bekleyen kayıt gitti')

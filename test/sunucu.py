@@ -56,6 +56,9 @@ class Sunucu:
             return 200, dict(id_token='t2', refresh_token='r2', expires_in='3600')
         if url.endswith(':commit'):
             yazilar = json.loads(govde)['writes']
+            if tel.surumsuz:
+                for x in yazilar:
+                    x['update']['fields'].pop('surum', None)
             for x in yazilar:
                 kol, kimlik = x['update']['name'].split('/')[-2:]
                 f, eski, sart = x['update']['fields'], s.kol.get(kol, {}).get(kimlik), x.get('currentDocument')
@@ -115,6 +118,7 @@ class Telefon:
         s.ad, s.sunucu = ad, sunucu
         s.gecikme, s.cevrimdisi, s.oturum_bozuk, s.kes_sonra = 0.01, False, False, None
         s.yanit_kaybi = 0  # sıradaki şu kadar yazma sunucuya ulaşır ama yanıtı telefona dönmez
+        s.surumsuz = False  # 62 ve öncesi gibi yazar: belgede sürüm alanı yok
         s.yanitsiz = False  # istek gider, hiç yanıt gelmez
         s.hatalar = []
 

@@ -165,6 +165,12 @@ function kiraTutari(d, ym) {
     .forEach(function (a) { if (ym < a.ay) t = +a.eski || 0; });
   return t;
 }
+/* Ay ortası giriş ya da çıkışta o ayın kirası ayrıca yazılabilir: d.ayKira {'YYYY-AA': tutar} */
+function ayKirasi(d, ym) { var o = (d.ayKira || {})[ym]; return o === undefined || o === null || o === '' ? kiraTutari(d, ym) : +o || 0; }
+function ayKiraYaz(d, ym, tutar) {
+  var tam = kiraTutari(d, ym); if (!d.ayKira && tutar === tam) return;
+  d.ayKira = d.ayKira || {}; if (tutar === tam) delete d.ayKira[ym]; else d.ayKira[ym] = tutar;
+}
 /* Kira değişikliği hep bir aydan başlar; önceki aylar eski tutarla kalır */
 function sonArtisAyi(d) { return (d.kiraArtislari || []).reduce(function (m, a) { return a.ay > m ? a.ay : m; }, ''); }
 function kiraDegistir(d, yeni, ay) {
@@ -203,11 +209,21 @@ function sonrakiArtis(d) {
   var baz = artisBaz(d);
   if (!baz || d.bos) return '';
   var y = +bugun().slice(0, 4) - 1, t;
-  do { t = y + baz.slice(4); y++; } while (t <= baz || t < gunEkle(bugun(), -30));
+  /* Daire uygulamaya girildikten sonraki yapılmamış artış 11 ay listede kalır; yapılan ya da “bu yıl yok” denen 30 gün sonra yerini sonrakine bırakır */
+  do { t = y + baz.slice(4); y++; } while (t <= baz || t < gunEkle(bugun(), -330) || (t < gunEkle(bugun(), -30) && (artisYapildiMi(d, t) || t < (d.olusturma || ''))));
   return t;
 }
+/* Artış o ay, bir ay önce ya da sonraki 11 ay içinde yazılmışsa yapılmış sayılır */
 function artisYapildiMi(d, tarih) {
-  return (d.kiraArtislari || []).some(function (a) { return a.ay === tarih.slice(0, 7); });
+  var ay = tarih.slice(0, 7);
+  return (d.artisYok || []).indexOf(ay) >= 0 || (d.kiraArtislari || []).some(function (a) { return a.not !== 'Yeni kiracı' && a.ay >= ayEkle(ay, -1) && a.ay <= ayEkle(ay, 10); });
+}
+/* Son artışı geri alır: o aydan sonrası eski kirayla sayılır */
+function sonArtis(d) { return (d.kiraArtislari || []).reduce(function (s, a) { return !s || a.ay > s.ay ? a : s; }, null); }
+function artisSil(d) {
+  var a = sonArtis(d); if (!a || a.not === 'Yeni kiracı') return false;
+  d.kiraArtislari = d.kiraArtislari.filter(function (x) { return x !== a; }); d.kira = +a.eski || 0;
+  return true;
 }
 /* Ödeme toplamları için önbellek; her kayıtta sıfırlanır */
 var IDX = null;
@@ -229,7 +245,7 @@ function kiraciDonemi(d, ym) {
 }
 function kiraTekDurum(d, ym) {
   if (!kiraciDonemi(d, ym)) return { kod: 'yok', odenen: 0, kalan: 0, beklenen: 0, vade: '' };
-  var bek = kiraTutari(d, ym), od = kiraOdenen(d.id, ym), kalan = Math.max(0, bek - od), vade = vadeGunu(d, ym), kod;
+  var bek = ayKirasi(d, ym), od = kiraOdenen(d.id, ym), kalan = Math.max(0, bek - od), vade = vadeGunu(d, ym), kod;
   if (bek <= 0) kod = od > 0 ? 'odendi' : 'tanimsiz';
   else if (kalan <= 0) kod = 'odendi';
   else if (bugun() > vade) kod = 'gecikti';
@@ -237,13 +253,27 @@ function kiraTekDurum(d, ym) {
   else kod = 'bekliyor';
   return { kod: kod, odenen: od, kalan: kalan, beklenen: bek, vade: vade };
 }
-/* Aidat: kış aylarında (varsayılan Ekim–Nisan) kış tutarı, diğer aylarda yaz tutarı. Daireye özel tutar girilebilir. */
+/* Aidat: kış aylarında (varsayılan Ekim–Nisan) kış tutarı, diğer aylarda yaz tutarı. Daireye özel tutar girilebilir.
+   Değişiklik bir aydan başlar: ayarlar.aidatGecmis [{ay, yaz, kis, kisBas, kisBit}] = o aydan ÖNCE geçerli olan aidat. */
+function aidatAyari(ym) {
+  var A = DB.ayarlar.aidat || {}, ay = '';
+  (DB.ayarlar.aidatGecmis || []).forEach(function (g) { if (ym < g.ay && (!ay || g.ay < ay)) { ay = g.ay; A = g; } });
+  return A;
+}
+function aidatDegistir(yeni, ay, duzelt) {
+  var G = DB.ayarlar.aidatGecmis || [];
+  if (!duzelt) {
+    var e = aidatAyari(ayEkle(ay, -1));
+    G = G.filter(function (g) { return g.ay < ay; }).concat([{ ay: ay, yaz: e.yaz, kis: e.kis, kisBas: e.kisBas, kisBit: e.kisBit }]);
+  }
+  DB.ayarlar.aidatGecmis = G; DB.ayarlar.aidat = yeni;
+}
 function kisAyiMi(ym) {
-  var A = DB.ayarlar.aidat || {}, m = +ym.slice(5), b = +A.kisBas || 10, e = +A.kisBit || 4;
+  var A = aidatAyari(ym), m = +ym.slice(5), b = +A.kisBas || 10, e = +A.kisBit || 4;
   return b <= e ? (m >= b && m <= e) : (m >= b || m <= e);
 }
 function aidatTutar(d, ym) {
-  var A = DB.ayarlar.aidat || {}, kis = kisAyiMi(ym);
+  var A = aidatAyari(ym), kis = kisAyiMi(ym);
   var ozel = kis ? d.aidatKis : d.aidatYaz;
   if (ozel !== undefined && ozel !== null && ozel !== '') return +ozel || 0;
   return +(kis ? A.kis : A.yaz) || 0;
@@ -286,6 +316,41 @@ function kiraBorclari(d) {
   }
   return list;
 }
+/* Daire borcunun yalnız şimdiki kiracıya ait kısmı; çıkan kiracının borcu kendi satırında durur */
+function kiraciBorclari(d) { var b = baslangicAyi(d); return d.bos ? [] : kiraBorclari(d).filter(function (x) { return x.ym >= b; }); }
+/* O ay dairede oturan kiracının adı */
+function kiraciAdi(d, ym) {
+  if (!d.bos && ym >= baslangicAyi(d)) return d.kiraci || '';
+  var k = (d.eskiKiracilar || []).filter(function (x) { return ym >= (x.giris || '') && ym <= (x.cikis || '9999'); })[0];
+  return k ? (k.ad || 'Eski kiracı') + ' (çıktı)' : d.kiraci || '';
+}
+/* Beklenenden fazla yazılmış kira ve aidat ayları */
+function fazlaOdemeler(d, hepsi) {
+  var l = [], bas = baslangicAyi(d);
+  for (var i = -36; i <= 12; i++) {
+    var ym = ayEkle(buAy(), i), k = !hepsi && (d.bos || ym < bas) ? null : kiraDurum(d, ym);
+    if (!k || !k.aidat) continue;
+    [k.kira, k.aidat].forEach(function (x, n) { var f = Math.round((x.odenen - x.beklenen) * 100) / 100; if (x.beklenen > 0 && f >= 1) l.push({ ym: ym, tur: n ? 'aidat' : 'kira', fazla: f }); });
+  }
+  return l;
+}
+/* Fazlayı aynı türün ilk açık ayına taşır; ödeme gerekirse ikiye bölünür, toplam değişmez */
+function fazlaHedef(d, x) {
+  for (var i = 1; i <= 24; i++) { var ym = ayEkle(x.ym, i), k = kiraDurum(d, ym); if (k.kod === 'yok') return ''; if (k[x.tur] && k[x.tur].kalan > 0) return ym; }
+  return '';
+}
+function fazlaTasi(d, x) {
+  var hedef = fazlaHedef(d, x), kalan = x.fazla; if (!hedef) return '';
+  DB.odemeler.filter(function (o) { return o.daireId === d.id && o.tur === x.tur && o.donem === x.ym; })
+    .sort(function (a, b) { return (a.tarih + a.kayit) < (b.tarih + b.kayit) ? 1 : -1; }).forEach(function (o) {
+      if (kalan <= 0) return;
+      var t = Math.min(kalan, +o.tutar || 0); kalan -= t;
+      if (t === +o.tutar) { o.donem = hedef; return; }
+      o.tutar = Math.round((o.tutar - t) * 100) / 100;
+      DB.odemeler.push(Object.assign({}, o, { id: yeniId(), tutar: t, donem: hedef, not: ayAdi(x.ym) + ' fazlası' }));
+    });
+  return hedef;
+}
 function ilkOdenmemisAy(d) {
   var b = kiraBorclari(d);
   if (b.length) return b[0].ym;
@@ -310,12 +375,13 @@ function komurOdenen(did, sz) { return odenenToplam('komur', did, sz); }
 function toplamPetek() { return DB.daireler.reduce(function (t, x) { return t + (parseInt(x.petek, 10) || 0); }, 0); }
 function petekBasinaKg(sez) {
   var tp = toplamPetek();
+  if (sez && +sez.petekKg > 0) return +sez.petekKg;
   return sez && +sez.toplamTon > 0 && tp > 0 ? (+sez.toplamTon * 1000) / tp : 0;
 }
 function komurDurum(d, sez) {
   if (!sez) return null;
   var e = (sez.daireler || {})[d.id];
-  var pb = +sez.petekKg > 0 ? +sez.petekKg : petekBasinaKg(sez), petek = parseInt(d.petek, 10) || 0;
+  var pb = petekBasinaKg(sez), petek = parseInt(d.petek, 10) || 0;
   if ((!e || !(+e.kg > 0 || +e.tutar > 0)) && pb > 0 && petek > 0) {
     e = { kg: Math.round(pb * petek * 10) / 10, tutar: null, otomatik: true };
   }
@@ -338,11 +404,11 @@ function kgMetni(kg) { return NF.format(+kg || 0) + ' kg'; }
 function hatirlatmaListesi() {
   var A = DB.ayarlar, gun0 = bugun(), son = gunEkle(gun0, 90), kovalar = {};
   var gunler = (A.hatirlatGun || []).map(Number).filter(function (n) { return n >= 0; });
-  function ekle(tarih, tip, gunSayisi, d, txt) {
+  function ekle(tarih, tip, gunSayisi, d, txt, ym0) {
     if (tarih < gun0 || tarih > son) return;
     var k = tarih + '|' + tip + '|' + gunSayisi;
     if (!kovalar[k]) kovalar[k] = { tarih: tarih, tip: tip, gun: gunSayisi, satirlar: [], ids: [] };
-    kovalar[k].satirlar.push(kisi(d) + ' – ' + txt);
+    kovalar[k].satirlar.push(kisi(d, ym0) + ' – ' + txt);
     if (kovalar[k].ids.indexOf(d.id) < 0) kovalar[k].ids.push(d.id);
   }
   /* Gecikme: ödeme gününden N gün sonra, ödenmezse yine N günde bir (N = seçilen sıklık) */
@@ -352,14 +418,14 @@ function hatirlatmaListesi() {
     for (var t = gunEkle(vade, siklik); t <= son; t = gunEkle(t, siklik)) if (t >= gun0) l.push(t);
     return l;
   }
-  function kisi(d) { return 'Daire ' + d.no + (d.kiraci ? ' (' + d.kiraci + ')' : ''); }
+  function kisi(d, ym0) { var ad = ym0 ? kiraciAdi(d, ym0) : d.kiraci; return 'Daire ' + d.no + (ad ? ' (' + ad.replace(/ \(çıktı\)$/, ', çıktı') + ')' : ''); }
   var cur = buAy();
   DB.daireler.forEach(function (d) {
     for (var i = -24; i <= 3; i++) {
       var ym = ayEkle(cur, i), k = kiraDurum(d, ym);
       if (k.kalan <= 0) continue;
       gunler.forEach(function (g) { ekle(gunEkle(k.vade, -g), 'kira', g, d, dokum(k)); });
-      if (A.gecikme) gecikmeGunleri(k.vade).forEach(function (t) { ekle(t, 'kira-gec', 0, d, ayAdi(ym) + ', ' + dokum(k)); });
+      if (A.gecikme) gecikmeGunleri(k.vade).forEach(function (t) { ekle(t, 'kira-gec', 0, d, ayAdi(ym) + ', ' + dokum(k), ym); });
     }
     DB.komur.forEach(function (sez) {
       if (!sez.sonOdeme || d.bos) return;
@@ -585,7 +651,7 @@ function vKurulum() {
     '<div class="form">' +
     '<div class="grid2">' +
     '<div class="field"><label for="k-sayi">Daire sayısı</label><input id="k-sayi" type="number" inputmode="numeric" value="33" min="1" max="500"></div>' +
-    '<div class="field"><label for="k-gun">Kira ödeme günü</label><input id="k-gun" type="number" inputmode="numeric" value="1" min="1" max="31"></div>' +
+    '<div class="field"><label for="k-gun">Kira ödeme günü</label><input id="k-gun" type="number" inputmode="numeric" value="15" min="1" max="31"></div>' +
     '</div>' +
     '<div class="field"><label for="k-kira">Aylık kira (hepsi için, boş bırakılabilir)</label><input id="k-kira" inputmode="decimal" placeholder="Örn. 6000"></div>' +
     '<button type="button" class="btn block" data-act="kurulum">Daireleri oluştur</button>' +
@@ -706,7 +772,7 @@ function vOzet() {
       var aylar = x.b.map(function (b) { return ayKisa(b.ym); }).join(', ');
       h += satirSar(x.d, '<button type="button" class="row" data-act="daire-ac" data-id="' + x.d.id + '">' +
         '<span class="no">' + esc(x.d.no) + '</span>' +
-        '<span class="row-main"><span class="row-title">' + esc(x.d.kiraci || 'Kiracı girilmemiş') + '</span>' +
+        '<span class="row-main"><span class="row-title">' + esc(kiraciAdi(x.d, x.b[x.b.length - 1].ym) || 'Kiracı girilmemiş') + '</span>' +
         '<span class="row-sub">' + x.b.length + ' ay: ' + esc(aylar) + '</span></span>' +
         '<span class="row-end"><span class="amt bad">' + TL(x.toplam) + '</span></span></button>');
     });
@@ -823,7 +889,7 @@ function vKomur() {
     var k = komurDurum(d, sez); if (!k) return;
     bek += k.beklenen; od += Math.min(k.odenen, k.beklenen); kg += k.kg; if (k.kalan > 0) borclu++;
   });
-  var pbk = +sez.petekKg > 0 ? +sez.petekKg : petekBasinaKg(sez);
+  var pbk = petekBasinaKg(sez);
   h += '<dl class="kv"><dt>Ton fiyatı</dt><dd>' + TL(sez.tonFiyati) + '</dd>' +
     (sez.toplamTon ? '<dt>Toplam alınan</dt><dd>' + NF.format(sez.toplamTon) + ' ton</dd>' : '') +
     (pbk ? '<dt>Petek başına</dt><dd>' + NF.format(Math.round(pbk * 10) / 10) + ' kg</dd>' : '') +
@@ -923,7 +989,7 @@ function komurHesapSayfasi() {
         '<section class="card">' + baslik('grafik', 'Sonuç') + '<dl class="kv" id="kh-sonuc"></dl></section>' +
         '<section class="card">' + baslik('alev', 'Petek sayısına göre daire payı') + '<div id="kh-tablo"></div></section>' +
         '<button type="button" class="btn block" data-act="kh-kaydet">' + esc(S.sezon) + ' sezonuna kaydet</button>' +
-        '<p class="note">Kaydedince ton fiyatı ve toplam ton bu sezona yazılır; kilosu elle girilmemiş her dairenin payı petek sayısına göre hesaplanır.</p>';
+        '<p class="note">Kaydedince ton fiyatı, toplam ton ve petek başına kilo bu sezona yazılır; kilosu elle girilmemiş her dairenin payı petek sayısına göre hesaplanır.</p>';
     },
     hazir: function () {
       var hesapla = function () {
@@ -950,7 +1016,9 @@ function komurHesapKaydet() {
   var ton = sayi($('#kh-ton').value), f = sayi($('#kh-fiyat').value);
   if (!(f > 0)) { toast('Ton fiyatını girin'); return; }
   var sez = komurSezonAl(S.sezon);
+  var p = parseInt($('#kh-petek').value, 10) || 0;
   sez.tonFiyati = f; sez.toplamTon = ton;
+  if (ton > 0 && p > 0) sez.petekKg = Math.round(ton * 10000 / p) / 10; /* sayfada görünen kilo borca da yazılır */
   kaydet(); sayfaKapat(); yenile(); toast(S.sezon + ' sezonu kaydedildi');
 }
 
@@ -1105,6 +1173,9 @@ function vAyarlar() {
     AYLAR.map(function (n, i) { return '<option value="' + (i + 1) + '"' + (+AD.kisBas === i + 1 ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' +
     '<div class="field"><label for="ad-bit">Kış aidatı son ay</label><select id="ad-bit">' +
     AYLAR.map(function (n, i) { return '<option value="' + (i + 1) + '"' + (+AD.kisBit === i + 1 ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div></div>' +
+    '<div class="field"><label for="ad-ay">Yeni aidat hangi aydan itibaren?</label><input id="ad-ay" type="month" value="' + buAy() + '"></div>' +
+    '<label class="check"><input id="ad-duz" type="checkbox"> Eski tutar yanlış yazılmıştı, önceki ayları da düzelt</label>' +
+    ((A.aidatGecmis || []).length ? '<p class="note">' + A.aidatGecmis.slice().sort(function (a, b) { return a.ay < b.ay ? 1 : -1; }).slice(0, 3).map(function (g) { return esc(ayAdi(g.ay)) + ' öncesi: normal ' + TL(g.yaz) + ', kış ' + TL(g.kis); }).join('<br>') + '</p>' : '') +
     '<p class="note">Farklı aidatı olan daire, kendi Düzenle ekranından ayarlanır.</p>' +
     '<button type="button" class="btn ghost block" data-act="aidat-kaydet">Aidatı kaydet</button></section>';
 
@@ -1133,7 +1204,8 @@ function vAyarlar() {
     '<div class="actions"><button type="button" class="btn ghost" data-act="yedek-al">Dosya olarak kaydet</button>' +
     '<button type="button" class="btn ghost" data-act="yedek-yukle">Dosyadan yükle</button></div>' +
     '<button type="button" class="btn ghost block" data-act="metin-ac">Metinden yükle (kopyala-yapıştır)</button>' +
-    '<button type="button" class="btn ghost block" data-act="csv">Excel için ödemeleri dışa aktar</button></section>';
+    '<button type="button" class="btn ghost block" data-act="csv">Excel için ödemeleri dışa aktar</button>' +
+    '<button type="button" class="btn ghost block" data-act="kontrol">Kayıtları kontrol et</button></section>';
 
   var surum = BR && BR.versionName ? BR.versionName() : 'tarayıcı';
   if (BR && BR.webVersion) surum += ' · ekran ' + BR.webVersion();
@@ -1144,16 +1216,16 @@ function vAyarlar() {
   return h;
 }
 
-/* Aidat bütün geçmiş aylara uygulanır; kaydetmeden önce kaç ödenmiş ayın eksik görüneceği söylenir */
-function aidatUyarisi(yeni) {
-  var eski = DB.ayarlar.aidat, once = daireler().map(kiraBorclari), daire = 0, ay = 0, top = 0;
-  DB.ayarlar.aidat = yeni;
+/* Kaydetmeden önce kaç ödenmiş ayın eksik görüneceği söylenir */
+function aidatUyarisi(yeni, ay0, duzelt) {
+  var eski = DB.ayarlar.aidat, eskiG = DB.ayarlar.aidatGecmis, once = daireler().map(kiraBorclari), daire = 0, ay = 0, top = 0;
+  aidatDegistir(yeni, ay0, duzelt);
   daireler().forEach(function (d, i) {
     var ek = yeniEksikler(once[i], kiraBorclari(d));
     if (ek.length) { daire++; ay += ek.length; top += ek.reduce(function (t, b) { return t + b.kalan; }, 0); }
   });
-  DB.ayarlar.aidat = eski;
-  return ay ? ['Geçmiş aylar da yeni aidatla hesaplanır: ' + daire + ' dairede ödenmiş ' + ay + ' ay eksik görünecek (toplam ' + TL(top) + ').'] : [];
+  DB.ayarlar.aidat = eski; if (eskiG) DB.ayarlar.aidatGecmis = eskiG; else delete DB.ayarlar.aidatGecmis;
+  return ay ? [(duzelt ? 'Geçmiş aylar da yeni aidatla hesaplanır: ' : 'Yeni aidat ödenmiş ayları da kapsıyor: ') + daire + ' dairede ödenmiş ' + ay + ' ay eksik görünecek (toplam ' + TL(top) + ').'] : [];
 }
 
 /* ---------- Kopyalama ---------- */
@@ -1308,7 +1380,8 @@ function daireSayfasi(id) {
     ciz: function () {
       var d = daireBul(id);
       if (!d) return '<p class="empty">Bu daire silinmiş.</p>';
-      var borc = kiraBorclari(d), borcTop = borc.reduce(function (t, x) { return t + x.kalan; }, 0);
+      var borc = kiraciBorclari(d), borcTop = borc.reduce(function (t, x) { return t + x.kalan; }, 0);
+      var fazlaTop = fazlaOdemeler(d).reduce(function (t, x) { return t + x.fazla; }, 0);
       var sozKalan = d.sozlesmeBit ? gunFark(bugun(), d.sozlesmeBit) : null;
       var bos = function (t) { return '<dd class="missing">' + (t || 'Girilmemiş') + '</dd>'; };
       var kSz = komurSezonBul(sezonu(bugun())), kDu = komurDurum(d, kSz);
@@ -1340,6 +1413,7 @@ function daireSayfasi(id) {
         '<dt>Aidat</dt>' + (d.bos ? bos('–') : '<dd>' + aidatMetin + '</dd>') +
         (sonrakiArtis(d) ? '<dt>Sonraki kira artışı</dt><dd>' + esc(tarihAdi(sonrakiArtis(d))) + (artisYapildiMi(d, sonrakiArtis(d)) ? ' ✓' : '') + '</dd>' : '') +
         '<dt>Geciken</dt><dd style="color:' + (borcTop ? 'var(--bad)' : 'var(--ok)') + '">' + (borcTop ? TL(borcTop) : 'Yok') + '</dd>' +
+        (fazlaTop ? '<dt>Fazla ödeme (alacağı)</dt><dd><button type="button" class="link" data-act="fazla" data-id="' + d.id + '">' + TL(fazlaTop) + '</button></dd>' : '') +
         '</dl></section>';
 
       h += '<section class="card"><div class="card-head">' + baslik('alev', 'Kömür' + (kSz ? ' ' + esc(kSz.sezon) : '')) + (kDu && kDu.beklenen ? chip(kDu.kod) : '') + '</div><dl class="kv">' +
@@ -1364,7 +1438,7 @@ function daireSayfasi(id) {
         ((d.kiraArtislari || []).length ? '<section class="card">' + baslik('artis', 'Kira artışları') + '<dl class="kv">' +
           d.kiraArtislari.slice().sort(function (a, b) { return a.ay < b.ay ? 1 : -1; }).map(function (a) {
             return '<dt>' + esc(ayAdi(a.ay)) + '</dt><dd>' + TL(a.eski) + ' → ' + TL(a.yeni) + (a.not === 'Yeni kiracı' ? ' <small class="muted">yeni kiracı</small>' : '') + '</dd>';
-          }).join('') + '</dl></section>' : '');
+          }).join('') + '</dl>' + (sonArtis(d).not === 'Yeni kiracı' ? '' : '<button type="button" class="link" data-act="artis-sil" data-id="' + d.id + '">Son artışı geri al</button>') + '</section>' : '');
 
       var cur = buAy(), hucreler = '';
       for (var i = -10; i <= 1; i++) {
@@ -1392,11 +1466,16 @@ function daireSayfasi(id) {
       if (eski.length) {
         h += '<section class="card">' + baslik('kisi', 'Eski kiracılar') + '<div class="list">';
         eski.forEach(function (k) {
-          var borc = kiraBorclari(d).filter(function (b) { return b.ym >= k.giris && b.ym <= k.cikis; }).reduce(function (t, b) { return t + b.kalan; }, 0);
+          var borc = eskiKiraciBorcu(d, k), kmr = eskiKomur(d, k), dm = depozitoMetni(k), acikDep = k.depozitoDurum === 'alindi' && +k.depozito > 0 && (k.depozitoIade === null || k.depozitoIade === undefined);
           h += '<div class="row-wrap"><div class="row"><span class="row-main"><span class="row-title">' + esc(k.ad || 'İsimsiz') + '</span>' +
-            '<span class="row-sub">' + esc(ayAdi(k.giris)) + ' – ' + esc(ayAdi(k.cikis)) + (k.telefon ? ' · ' + esc(k.telefon) : '') + '</span></span>' +
+            '<span class="row-sub">' + esc(ayAdi(k.giris)) + ' – ' + esc(ayAdi(k.cikis)) + (k.telefon ? ' · ' + esc(k.telefon) : '') + '</span>' +
+            '</span>' +
             '<span class="row-end">' + (borc ? '<span class="amt bad">' + TL(borc) + ' borç</span>' : chip('odendi')) + '</span></div>' +
-            araDugmesi(k.telefon, k.ad) + '</div>';
+            araDugmesi(k.telefon, k.ad) + '</div>' +
+            (kmr || dm ? '<p class="note">' + [kmr ? 'Kömür kalanı ' + TL(kmr) : '', esc(dm)].filter(Boolean).join('<br>') + '</p>' : '') +
+            '<div class="esk-dugme"><button type="button" class="link" data-act="dokum" data-id="' + d.id + '" data-k="' + esc(k.giris + '|' + k.cikis) + '">Hesap dökümü</button>' +
+            (acikDep ? '<button type="button" class="link" data-act="dep-iade" data-id="' + d.id + '" data-k="' + esc(k.giris + '|' + k.cikis) + '">Depozito iadesi</button>' : '') +
+            (d.bos && k.onceki && k === sonEski(d) ? '<button type="button" class="link" data-act="cikis-geri" data-id="' + d.id + '">Çıkışı geri al</button>' : '') + '</div>';
         });
         h += '</div></section>';
       }
@@ -1411,7 +1490,7 @@ function daireFormu(id, yeniKiraciMi) {
   sayfaAc({
     baslik: function () { return d ? 'Daire ' + d.no + (yeniKiraciMi ? ' · yeni kiracı' : ' düzenle') : 'Yeni daire'; },
     ciz: function () {
-      var x = d || { no: '', odemeGunu: 1, bos: false };
+      var x = d || { no: '', odemeGunu: 15, bos: false };
       var yeniKiraci = !!yeniKiraciMi;
       function alan(id, etiket, deger, ek) {
         return '<div class="field"><label for="' + id + '">' + etiket + '</label><input id="' + id + '" value="' + esc(deger || '') + '"' + (ek || '') + '></div>';
@@ -1437,12 +1516,13 @@ function daireFormu(id, yeniKiraciMi) {
         '</div>' +
         '<h3 class="section-title">Daire</h3>' +
         '<div class="grid2">' + alan('d-no', 'Daire no', x.no, ' placeholder="Örn. 12"') +
-        alan('d-gun', 'Kira ödeme günü', x.odemeGunu || 1, ' type="number" inputmode="numeric" min="1" max="31"') + '</div>' +
+        alan('d-gun', 'Kira ödeme günü', x.odemeGunu || 15, ' type="number" inputmode="numeric" min="1" max="31"') + '</div>' +
         '<div class="grid2">' + alan('d-kira', 'Aylık kira (₺)', x.kira || '', ' inputmode="decimal"') +
         alan('d-petek', 'Petek sayısı', x.petek || '', ' type="number" inputmode="numeric" min="0" max="50"') + '</div>' +
         '<div id="kira-soru" class="soru-kutu" hidden><div class="field"><label for="d-kiraay">Yeni kira hangi aydan itibaren?</label><input id="d-kiraay" type="month" value="' + buAy() + '"></div>' +
         '<label class="check"><input id="d-kiraduz" type="checkbox"> Eski tutar yanlış yazılmıştı, önceki ayları da düzelt</label>' +
         '<p class="note" id="kira-etki"></p></div>' +
+        '<div id="ilk-ay" hidden><div class="field"><label for="d-ilkkira">İlk ayın kirası (₺)</label><input id="d-ilkkira" inputmode="decimal"></div><div id="ilk-gun"></div></div>' +
         '<div class="grid2">' + alan('d-aidatyaz', 'Özel normal aidat (₺)', x.aidatYaz === undefined || x.aidatYaz === null ? '' : x.aidatYaz, ' inputmode="decimal" placeholder="Boşsa genel: ' + esc(DB.ayarlar.aidat.yaz) + '"') +
         alan('d-aidatkis', 'Özel kış aidatı (₺)', x.aidatKis === undefined || x.aidatKis === null ? '' : x.aidatKis, ' inputmode="decimal" placeholder="Boşsa genel: ' + esc(DB.ayarlar.aidat.kis) + '"') + '</div>' +
         '<div class="grid2">' + alan('d-abone', 'Elektrik abone no', x.elkAbone, ' inputmode="numeric"') + alan('d-su', 'Su abone no', x.suAbone, ' inputmode="numeric"') + '</div>' +
@@ -1461,8 +1541,17 @@ function daireFormu(id, yeniKiraciMi) {
         var sor = !!d && !d.bos && !bos && !yeniKiraciMi && yeni !== (+d.kira || 0);
         $('#kira-soru').hidden = !sor;
         if (sor) $('#kira-etki').textContent = kiraEtkisi(d, yeni, $('#d-kiraay').value, $('#d-kiraduz').checked);
+        /* Yeni girişte ilk ay gün hesabıyla yazılabilir */
+        var t = $('#d-bas').value, ilk = $('#d-ilkkira'), yg = !bos && (yeniKiraciMi || !d || d.bos) && !!t && +t.slice(8) > 1 && yeni > 0;
+        $('#ilk-ay').hidden = !yg;
+        if (yg) {
+          if (!ilk.dataset.elle) ilk.value = yeni;
+          var g = gunHesabi(yeni, t, true);
+          $('#ilk-gun').innerHTML = g.tutar !== sayi(ilk.value) ? '<button type="button" class="link" data-act="gun-hesabi" data-hedef="d-ilkkira" data-v="' + g.tutar + '">Gün hesabı: ' + g.gun + ' gün, ' + TL(g.tutar) + '</button>' : '';
+        }
       };
-      [cb, or, $('#d-kira'), $('#d-kiraay'), $('#d-kiraduz')].forEach(function (e) { e.addEventListener('input', guncelle); e.addEventListener('change', guncelle); });
+      $('#d-ilkkira').addEventListener('input', function () { this.dataset.elle = 1; guncelle(); });
+      [cb, or, $('#d-kira'), $('#d-bas'), $('#d-kiraay'), $('#d-kiraduz')].forEach(function (e) { e.addEventListener('input', guncelle); e.addEventListener('change', guncelle); });
       guncelle();
       if (yeniKiraciMi || !d) {
         var dep = $('#d-depozito'), kira = $('#d-kira'), elle = false;
@@ -1547,6 +1636,7 @@ function daireKaydet(id) {
       }
       Object.assign(mevcut, veri);
     }
+    if (!$('#ilk-ay').hidden && veri.baslangic && !bos) ayKiraYaz(mevcut || DB.daireler[DB.daireler.length - 1], veri.baslangic, sayi($('#d-ilkkira').value));
     kaydet(); sayfaKapat(); yenile(); toast('Kaydedildi');
   });
 }
@@ -1566,7 +1656,7 @@ function topluSayfasi(id) {
   var ilk = baslangicAyi(d);
   (d.eskiKiracilar || []).forEach(function (k) { if (k.giris && k.giris < ilk) ilk = k.giris; });
   if (ilk < '2000-01') ilk = ayEkle(buAy(), -12);
-  S.topluSekil = 'Nakit';
+  S.topluSekil = '';
   sayfaAc({
     baslik: function () { return 'Daire ' + d.no + ' · geçmişi toplu gir'; },
     ciz: function () {
@@ -1612,7 +1702,7 @@ function topluKaydet(id) {
     [['kira', x.kira], ['aidat', x.aidat]].forEach(function (p) {
       if (!(p[1] > 0)) return;
       DB.odemeler.push({ id: yeniId(), kayit: simdi, toplu: tid, daireId: d.id, tur: p[0], donem: x.ym, tutar: p[1],
-        tarih: x.vade > gun0 ? gun0 : x.vade, sekil: S.topluSekil || 'Nakit', aciklama: '', not: 'Toplu giriş' });
+        tarih: x.vade > gun0 ? gun0 : x.vade, sekil: S.topluSekil || '', aciklama: '', not: 'Toplu giriş' });
     });
   });
   kaydet(); sayfaKapat(); yenile();
@@ -1631,20 +1721,21 @@ function artisSayfasi(id) {
       return '<section class="card"><dl class="kv"><dt>Kiracı</dt><dd>' + esc(d.kiraci || '–') + '</dd>' +
         '<dt>Şu anki kira</dt><dd>' + TL(d.kira) + '</dd>' +
         '<dt>Artış günü</dt><dd>' + esc(tarihAdi(t)) + '</dd>' +
-        (oneriKira(d) ? '<dt>Önerilen yeni kira</dt><dd class="oneri">' + TL(oneriKira(d)) + ' <small>(%' + NF.format(+DB.ayarlar.tufe) + ')</small></dd>' : '') + '</dl>' +
+        (oneriKira(d) ? '<dt>Önerilen yeni kira</dt><dd class="oneri">' + TL(oneriKira(d)) + ' <small>(%' + NF.format(tufeOrani(d)) + ')</small></dd>' : '') + '</dl>' +
         (+DB.ayarlar.tufe ? '' : '<p class="note">Ayarlar → Kira artışı bölümüne yıllık TÜFE oranını yazarsanız yeni kira burada hazır gelir.</p>') + '</section>' +
         '<div class="form">' +
-        '<div class="grid2"><div class="field"><label for="ar-yuzde">Artış oranı (%)</label><input id="ar-yuzde" inputmode="decimal" placeholder="Örn. 35" value="' + (+DB.ayarlar.tufe ? esc(DB.ayarlar.tufe) : '') + '"></div>' +
+        '<div class="grid2"><div class="field"><label for="ar-yuzde">Artış oranı (%)</label><input id="ar-yuzde" inputmode="decimal" placeholder="Örn. 35" value="' + (tufeOrani(d) ? esc(String(tufeOrani(d)).replace('.', ',')) : '') + '"></div>' +
         '<div class="field"><label for="ar-yeni">Yeni kira (₺)</label><input id="ar-yeni" inputmode="decimal" value="' + (oneriKira(d) || '') + '"></div></div>' +
         '<div class="field"><label for="ar-ay">Hangi aydan itibaren?</label><input id="ar-ay" type="month" value="' + esc(t.slice(0, 7)) + '"></div>' +
         '<p class="note">Bu aydan önceki aylar eski kira ile hesaplanmaya devam eder.</p>' +
         '<button type="button" class="btn block" data-act="artis-kaydet" data-id="' + d.id + '">Artışı kaydet</button>' +
+        (!d.bos && sonrakiArtis(d) && !artisYapildiMi(d, sonrakiArtis(d)) ? '<button type="button" class="btn ghost block" data-act="artis-yok" data-id="' + d.id + '">Bu yıl artış yapılmayacak</button>' : '') +
         (waNumara(d.telefon) ? '<button type="button" class="btn wa-tam block ht-btn" data-act="artis-mesaj" data-id="' + d.id + '">' + WA_IKON + 'Kiracıya artışı bildir</button>' : '') + '</div>';
     },
     hazir: function () {
       $('#ar-yuzde').addEventListener('input', function () {
         var y = sayi($('#ar-yuzde').value);
-        $('#ar-yeni').value = y ? String(Math.round((+d.kira || 0) * (1 + y / 100) / 50) * 50) : '';
+        $('#ar-yeni').value = y ? String(artisliKira(d.kira, y)) : '';
       });
     }
   });
@@ -1661,36 +1752,119 @@ function artisKaydet(id) {
   });
 }
 
+/* Kiracının kalanları: seçilen son aya kadar kira ve aidat (son ayın kirası ayrıca verilebilir), bu sezonun kömürü */
+function cikisHesabi(d, son, sonKira) {
+  var bas = baslangicAyi(d), kira = 0, aidat = 0, ay = 0;
+  for (var ym = bas < ayEkle(son, -36) ? ayEkle(son, -36) : bas; ym <= son; ym = ayEkle(ym, 1)) {
+    var k = kiraTekDurum(d, ym), a = aidatDurum(d, ym), kk = k.kalan;
+    if (ym === son && sonKira !== null) kk = Math.max(0, sonKira - k.odenen);
+    kira += kk; aidat += a.kalan; if (kk + a.kalan > 0) ay++;
+  }
+  var komur = DB.komur.map(function (z) { var k = komurDurum(d, z); return k && k.kalan > 0 ? { sezon: z.sezon, kalan: k.kalan } : null; }).filter(Boolean);
+  var kt = komur.reduce(function (t, x) { return t + x.kalan; }, 0);
+  return { kira: kira, aidat: aidat, ay: ay, komur: komur, komurTop: kt, toplam: kira + aidat + kt };
+}
+function gunHesabi(kira, tarih, giris) {
+  var g = +tarih.slice(8), n = aydakiGun(tarih.slice(0, 7)), kalan = giris ? n - g + 1 : g;
+  return { gun: kalan, tutar: Math.round(kira * kalan / n) };
+}
 /* Kiracı çıkışı: bilgiler eski kiracılara taşınır, o aya kadarki borçlar takipte kalır */
 function kiraciCikisSayfasi(id, sonra) {
-  var d = daireBul(id);
+  var d = daireBul(id), dep = +d.depozito || 0;
   sayfaAc({
     sonra: sonra || null,
     baslik: function () { return 'Daire ' + d.no + ' · kiracı çıkışı'; },
     ciz: function () {
-      return '<section class="card"><div class="row-title">' + esc(d.kiraci || 'Kiracı') + '</div>' +
-        '<p class="note">Kiracı bilgileri silinmez, “Eski kiracılar” bölümüne taşınır. Çıkış ayına kadar ödenmemiş kiralar borç olarak görünmeye devam eder.</p></section>' +
-        '<div class="form"><div class="field"><label for="c-ay">Kirasını ödeyeceği son ay</label><input id="c-ay" type="month" value="' + buAy() + '"></div>' +
-        '<button type="button" class="btn block" data-act="cikis-kaydet" data-id="' + d.id + '">Çıkışı kaydet</button></div>';
+      return '<section class="card"><div class="row-title">' + esc(d.kiraci || 'Kiracı') + '</div><dl class="kv" id="c-ozet"></dl></section>' +
+        '<div class="form"><div class="grid2"><div class="field"><label for="c-tarih">Çıkış günü</label><input id="c-tarih" type="date" value="' + bugun() + '"></div>' +
+        '<div class="field"><label for="c-ay">Kira aldığınız son ay</label><input id="c-ay" type="month" value="' + buAy() + '"></div></div>' +
+        '<div class="field"><label for="c-kira">Son ayın kirası (₺)</label><input id="c-kira" inputmode="decimal" value="' + kiraTutari(d, buAy()) + '"></div><div id="c-gun"></div>' +
+        (depozitoDurumu(d) === 'alindi' ? '<div class="grid2"><div class="field"><label for="c-iade">İade edilen depozito (₺)</label><input id="c-iade" inputmode="decimal" placeholder="Sonraysa boş"></div>' +
+          '<div class="field"><label for="c-kesinti">Kesinti nedeni</label><input id="c-kesinti" placeholder="Örn. boya"></div></div>' : '') +
+        '<button type="button" class="btn block" data-act="cikis-kaydet" data-id="' + d.id + '">Çıkışı kaydet</button>' +
+        '<p class="note">Kiracının bilgisi ve ödenmemiş ayları “Eski kiracılar” bölümünde durur.</p></div>';
+    },
+    hazir: function () {
+      var tarih = $('#c-tarih'), ay = $('#c-ay'), kira = $('#c-kira');
+      var goster = function () {
+        if (!ay.value) return;
+        var h = cikisHesabi(d, ay.value, sayi(kira.value)), s = function (t, v, kotu) { return '<dt>' + t + '</dt><dd' + (kotu ? ' style="color:var(--bad)"' : '') + '>' + v + '</dd>'; };
+        $('#c-ozet').innerHTML = s('Kalan kira', h.kira ? TL(h.kira) : 'Yok', h.kira) + s('Kalan aidat', h.aidat ? TL(h.aidat) : 'Yok', h.aidat) + s('Kalan kömür', h.komurTop ? TL(h.komurTop) : 'Yok', h.komurTop) +
+          s('Depozito', depozitoDurumu(d) === 'alinmadi' ? 'Alınmadı' : dep ? TL(dep) : depozitoDurumu(d) === 'alindi' ? 'Alındı' : '–') +
+          (dep && depozitoDurumu(d) === 'alindi' ? (h.toplam <= dep ? s('Borç düşülünce iade', TL(dep - h.toplam)) : s('Depozito yetmiyor', TL(h.toplam - dep) + ' eksik', true)) : '');
+        var g = tarih.value && tarih.value.slice(0, 7) === ay.value ? gunHesabi(kiraTutari(d, ay.value), tarih.value, false) : null;
+        $('#c-gun').innerHTML = g && g.tutar !== sayi(kira.value) && g.gun < aydakiGun(ay.value) ? '<button type="button" class="link" data-act="gun-hesabi" data-hedef="c-kira" data-v="' + g.tutar + '">Gün hesabı: ' + g.gun + ' gün, ' + TL(g.tutar) + '</button>' : '';
+      };
+      tarih.addEventListener('change', function () { if (tarih.value) { ay.value = tarih.value.slice(0, 7); kira.value = kiraTutari(d, ay.value); } goster(); });
+      ay.addEventListener('change', function () { if (ay.value) kira.value = kiraTutari(d, ay.value); goster(); });
+      kira.addEventListener('input', goster); goster();
     }
   });
 }
+var CIKAN_ALAN = ['kiraci', 'telefon', 'telefon2', 'tc', 'baslangic', 'girisTarihi', 'sozlesmeBas', 'sozlesmeBit', 'kefilAd', 'kefilTel', 'kiraciNot', 'depozito', 'depozitoAlindi', 'depozitoDurum', 'takipBas', 'ortak'];
 function kiraciCikisKaydet(id) {
-  var d = daireBul(id), cikis = $('#c-ay').value, giris = baslangicAyi(d);
+  var d = daireBul(id), cikis = $('#c-ay').value, tarih = $('#c-tarih').value, giris = baslangicAyi(d), sonKira = sayi($('#c-kira').value);
   if (!cikis) { toast('Son ayı seçin'); return; }
   if (cikis < giris) { toast('Son ay, giriş ayından (' + ayAdi(giris) + ') önce olamaz'); return; }
-  d.eskiKiracilar = d.eskiKiracilar || [];
-  d.eskiKiracilar.push({
-    ad: d.kiraci || '', telefon: d.telefon || '', telefon2: d.telefon2 || '', tc: d.tc || '', giris: giris, cikis: cikis,
-    depozito: d.depozito || 0, sozlesmeBas: d.sozlesmeBas || '', sozlesmeBit: d.sozlesmeBit || '',
-    kefilAd: d.kefilAd || '', kefilTel: d.kefilTel || '', not: d.kiraciNot || ''
+  var ie = document.getElementById('c-iade'), iade = ie && ie.value.trim() !== '' ? sayi(ie.value) : null, dep = +d.depozito || 0, tam = kiraTutari(d, cikis), uyar = [];
+  if (sonKira > tam) uyar.push('Son ayın kirası, aylık kiradan (' + TL(tam) + ') fazla.');
+  if (iade !== null && dep && iade > dep) uyar.push('İade, alınan depozitodan (' + TL(dep) + ') fazla.');
+  uyariSor('cikis-kaydet', uyar, function () {
+    var h = cikisHesabi(d, cikis, sonKira), onceki = { kira: +d.kira || 0, artis: (d.kiraArtislari || []).slice(), ayKira: (d.ayKira || {})[cikis] };
+    CIKAN_ALAN.forEach(function (k) { if (d[k] !== undefined && d[k] !== '') onceki[k] = d[k]; });
+    ayKiraYaz(d, cikis, sonKira);
+    d.eskiKiracilar = d.eskiKiracilar || [];
+    d.eskiKiracilar.push({
+      ad: d.kiraci || '', telefon: d.telefon || '', giris: giris, cikis: cikis, cikisTarihi: tarih || '',
+      depozito: dep, depozitoDurum: depozitoDurumu(d), depozitoIade: iade, kesinti: ie ? $('#c-kesinti').value.trim() : '',
+      komurKalan: h.komur, sozlesmeBas: d.sozlesmeBas || '', sozlesmeBit: d.sozlesmeBit || '', not: d.kiraciNot || '', onceki: onceki
+    });
+    ['kiraci', 'telefon', 'telefon2', 'tc', 'baslangic', 'girisTarihi', 'sozlesmeBas', 'sozlesmeBit', 'kefilAd', 'kefilTel', 'kiraciNot'].forEach(function (k) { d[k] = ''; });
+    d.depozito = 0; d.depozitoAlindi = false; d.depozitoDurum = ''; d.bos = true; if (tarih) d.bosBas = gunEkle(tarih, 1);
+    var sonra = (YIGIN[YIGIN.length - 1] || {}).sonra;
+    if (sonra) { d.ortak = !!sonra.ortak; if (sonra.kira !== (+d.kira || 0)) kiraYeniDonem(d, sonra.kira); }
+    kaydet(); sayfaKapat(); yenile();
+    toast('Kiracı çıkışı kaydedildi', null, { metin: 'Çıkış teslimi', fn: function () { teslimFormu(id, 'cikis'); } });
   });
-  ['kiraci', 'telefon', 'telefon2', 'tc', 'baslangic', 'girisTarihi', 'sozlesmeBas', 'sozlesmeBit', 'kefilAd', 'kefilTel', 'kiraciNot'].forEach(function (k) { d[k] = ''; });
-  d.depozito = 0; d.depozitoAlindi = false; d.depozitoDurum = ''; d.bos = true;
-  var sonra = (YIGIN[YIGIN.length - 1] || {}).sonra;
-  if (sonra) { d.ortak = !!sonra.ortak; if (sonra.kira !== (+d.kira || 0)) kiraYeniDonem(d, sonra.kira); }
-  kaydet(); sayfaKapat(); yenile();
-  toast('Kiracı çıkışı kaydedildi', null, { metin: 'Çıkış teslimi', fn: function () { teslimFormu(id, 'cikis'); } });
+}
+/* Yanlış kaydedilen çıkış: yeni kiracı girilmediyse kiracı bütün bilgisiyle geri gelir */
+function sonEski(d) { return (d.eskiKiracilar || []).reduce(function (m, k) { return !m || k.cikis > m.cikis ? k : m; }, null); }
+function cikisGeriAl(d) {
+  var k = sonEski(d); if (!d.bos || !k || !k.onceki) return false;
+  var o = k.onceki;
+  d.eskiKiracilar = d.eskiKiracilar.filter(function (x) { return x !== k; });
+  CIKAN_ALAN.forEach(function (a) { d[a] = o[a] !== undefined ? o[a] : a === 'depozito' ? 0 : a === 'depozitoAlindi' || a === 'ortak' ? false : ''; });
+  d.kira = o.kira; d.kiraArtislari = o.artis; d.bos = false; d.bosBas = '';
+  if (d.ayKira) { if (o.ayKira === undefined) delete d.ayKira[k.cikis]; else d.ayKira[k.cikis] = o.ayKira; }
+  return true;
+}
+function eskiBul(d, a) { return (d && d.eskiKiracilar || []).filter(function (k) { return k.giris + '|' + k.cikis === a; })[0] || null; }
+function depozitoIadeSayfasi(id, a) {
+  var d = daireBul(id), k = eskiBul(d, a); if (!k) return;
+  var borc = eskiKiraciBorcu(d, k) + eskiKomur(d, k);
+  sayfaAc({
+    baslik: function () { return 'Daire ' + d.no + ' · depozito iadesi'; },
+    ciz: function () {
+      return '<section class="card"><div class="row-title">' + esc(k.ad || 'Eski kiracı') + '</div><dl class="kv"><dt>Alınan depozito</dt><dd>' + TL(k.depozito) + '</dd><dt>Kalan borcu</dt><dd>' + (borc ? TL(borc) : 'Yok') + '</dd></dl></section>' +
+        '<div class="form"><div class="grid2"><div class="field"><label for="di-tutar">İade edilen (₺)</label><input id="di-tutar" inputmode="decimal" value="' + Math.max(0, (+k.depozito || 0) - borc) + '"></div>' +
+        '<div class="field"><label for="di-neden">Kesinti nedeni</label><input id="di-neden" value="' + esc(k.kesinti || '') + '"></div></div>' +
+        '<button type="button" class="btn block" data-act="dep-iade-kaydet" data-id="' + d.id + '" data-k="' + esc(a) + '">Kaydet</button></div>';
+    }
+  });
+}
+/* Eski kiracının açık kalanları */
+function eskiKiraciBorcu(d, k) {
+  return kiraBorclari(d).filter(function (b) { return b.ym >= k.giris && b.ym <= k.cikis; }).reduce(function (t, b) { return t + b.kalan; }, 0);
+}
+function eskiKomur(d, k) {
+  /* Çıkıştan sonra o sezon için giren ödeme borçtan düşer */
+  return (k.komurKalan || []).reduce(function (t, x) { var z = komurSezonBul(x.sezon), kd = z && komurDurum(d, z); return t + (kd ? Math.min(x.kalan, kd.kalan) : x.kalan); }, 0);
+}
+function depozitoMetni(k) {
+  if (k.depozitoDurum !== 'alindi') return '';
+  if (k.depozitoIade === null || k.depozitoIade === undefined) return +k.depozito ? 'Depozito iade edilmedi: ' + TL(k.depozito) : '';
+  var kes = (+k.depozito || 0) - k.depozitoIade;
+  return 'Depozito iadesi ' + TL(k.depozitoIade) + (kes > 0 ? ', kesinti ' + TL(kes) : '') + (k.kesinti ? ' (' + k.kesinti + ')' : '');
 }
 
 /* ---------- Bildirim geçmişi ---------- */
@@ -1800,7 +1974,7 @@ function odemeFormu(on) {
   FORM = {
     id: mevcut ? mevcut.id : null,
     tur: b.tur || on.tur || 'kira',
-    sekil: b.sekil || 'Nakit',
+    sekil: b.sekil || '',
     tutarElle: !!mevcut
   };
   var daireId = b.daireId || on.daireId || '';
@@ -2093,7 +2267,7 @@ var EYLEM = {
     });
   },
   't-sekil': function (el) {
-    S.topluSekil = el.dataset.v;
+    S.topluSekil = S.topluSekil === el.dataset.v ? '' : el.dataset.v;
     var b = document.querySelectorAll('#t-sekil button');
     for (var i = 0; i < b.length; i++) b[i].classList.toggle('on', b[i].dataset.v === S.topluSekil);
   },
@@ -2103,7 +2277,7 @@ var EYLEM = {
     var tid = yeniId(), simdi = new Date().toISOString();
     [['kira', k.kira.kalan], ['aidat', k.aidat.kalan]].forEach(function (p) {
       if (p[1] > 0) DB.odemeler.push({ id: yeniId(), kayit: simdi, hizli: tid, daireId: d.id, tur: p[0], donem: ym, tutar: p[1],
-        tarih: bugun(), sekil: 'Nakit', aciklama: '', not: '' });
+        tarih: bugun(), sekil: '', aciklama: '', not: '' });
     });
     kaydet(); yenile(); satirParlat(d.id); titret();
     toast('Daire ' + d.no + ' · ' + ayAdi(ym) + ' ödendi', function () {
@@ -2126,6 +2300,17 @@ var EYLEM = {
   'kiraci-yeni': function (el) { daireFormu(el.dataset.id, true); },
   'kiraci-cikis': function (el) { kiraciCikisSayfasi(el.dataset.id); },
   'cikis-kaydet': function (el) { kiraciCikisKaydet(el.dataset.id); },
+  'cikis-geri': function (el) {
+    var d = daireBul(el.dataset.id), k = sonEski(d); if (!k) return;
+    onayla((k.ad || 'Kiracı') + ' yeniden Daire ' + d.no + ' kiracısı olacak; ' + ayAdi(k.cikis) + ' çıkışı silinecek.', 'Çıkışı geri al', function () { cikisGeriAl(d); kaydet(); sayfaKapat(); yenile(); toast('Çıkış geri alındı'); });
+  },
+  'dep-iade': function (el) { depozitoIadeSayfasi(el.dataset.id, el.dataset.k); },
+  'dep-iade-kaydet': function (el) {
+    var d = daireBul(el.dataset.id), k = eskiBul(d, el.dataset.k); if (!k) { kayitYok(); return; }
+    if ($('#di-tutar').value.trim() === '') { toast('İade edilen tutarı yazın (iade yoksa 0)'); return; }
+    var t = sayi($('#di-tutar').value);
+    uyariSor('dep-iade-kaydet', t > (+k.depozito || 0) ? ['İade, alınan depozitodan (' + TL(k.depozito) + ') fazla.'] : [], function () { k.depozitoIade = t; k.kesinti = $('#di-neden').value.trim(); kaydet(); sayfaKapat(); yenile(); toast('Depozito iadesi kaydedildi'); });
+  },
   'bildirimler': function () { bildirimSayfasi(); },
   'b-sekme': function (el) { S.bSekme = el.dataset.v; sayfaCiz(); },
   'kopyala': function (el) { kopyala(el.dataset.v, el.dataset.ad); },
@@ -2161,7 +2346,7 @@ var EYLEM = {
     formAlanlari(); tutarOner();
   },
   'o-sekil': function (el) {
-    FORM.sekil = el.dataset.v;
+    FORM.sekil = FORM.sekil === el.dataset.v ? '' : el.dataset.v;
     var b = document.querySelectorAll('#o-sekil button');
     for (var i = 0; i < b.length; i++) b[i].classList.toggle('on', b[i].dataset.v === FORM.sekil);
   },
@@ -2225,9 +2410,27 @@ var EYLEM = {
   },
   'artis-ac': function (el) { artisSayfasi(el.dataset.id); },
   'artis-kaydet': function (el) { artisKaydet(el.dataset.id); },
+  'artis-yok': function (el) {
+    var id = el.dataset.id, d = daireBul(id), ay = sonrakiArtis(d).slice(0, 7);
+    d.artisYok = (d.artisYok || []).concat([ay]); kaydet(); sayfaKapat(); yenile();
+    toast('Bu yıl artış yok olarak işaretlendi', function () { var x = daireBul(id); x.artisYok = (x.artisYok || []).filter(function (a) { return a !== ay; }); kaydet(); yenile(); toast('Geri alındı'); });
+  },
+  'artis-sil': function (el) {
+    var d = daireBul(el.dataset.id), a = sonArtis(d); if (!a) return;
+    onayla(ayAdi(a.ay) + ' kira değişikliği silinecek. Kira ' + TL(a.yeni) + ' yerine yeniden ' + TL(a.eski) + ' olacak.', 'Artışı sil', function () { artisSil(d); kaydet(); sayfaKapat(); yenile(); toast('Kira artışı silindi'); });
+  },
+  'gun-hesabi': function (el) {
+    var h = document.getElementById(el.dataset.hedef); if (!h) return;
+    h.value = el.dataset.v; h.dispatchEvent(new Event('input', { bubbles: true }));
+  },
   'aidat-kaydet': function () {
     var yeni = { yaz: sayi($('#ad-yaz').value), kis: sayi($('#ad-kis').value), kisBas: +$('#ad-bas').value, kisBit: +$('#ad-bit').value };
-    uyariSor('aidat-kaydet', aidatUyarisi(yeni), function () { DB.ayarlar.aidat = yeni; kaydet(); ciz(); toast('Aidat kaydedildi'); });
+    var eski = DB.ayarlar.aidat, ay = $('#ad-ay').value, duz = $('#ad-duz').checked;
+    if (['yaz', 'kis', 'kisBas', 'kisBit'].every(function (k) { return +eski[k] === +yeni[k]; })) { toast('Aidat zaten bu tutarda'); return; }
+    if (!duz && !ay) { toast('Yeni aidatın başladığı ayı seçin'); return; }
+    uyariSor('aidat-kaydet', aidatUyarisi(yeni, ay, duz), function () {
+      aidatDegistir(yeni, ay, duz); kaydet(); ciz(); toast(duz ? 'Aidat düzeltildi' : 'Aidat kaydedildi: ' + ayAdi(ay) + ' ve sonrası');
+    });
   },
   'oto-klasor': function () { if (BR && BR.chooseBackupFolder) BR.chooseBackupFolder(); else toast('Sadece telefonda çalışır'); },
   'oto-simdi': function () { if (BR && BR.backupNow) { BR.backupNow(); toast('Yedekleniyor…'); } },
@@ -2329,7 +2532,7 @@ function waNumara(tel) {
 /* Dairenin ödenmemiş kalemleri: gecikmiş/bekleyen kira+aidat, kömür, alınmamış depozito */
 function borcKalemleri(d) {
   var l = [];
-  kiraBorclari(d).forEach(function (b) {
+  kiraciBorclari(d).forEach(function (b) {
     var k = kiraDurum(d, b.ym);
     var ne = k.kira && k.kira.kalan && k.aidat && k.aidat.kalan ? 'kira ve aidatı' : (k.aidat && k.aidat.kalan && !(k.kira && k.kira.kalan) ? 'aidatı' : 'kirası');
     l.push({ metin: ayAdi(b.ym) + ' ' + ne, tutar: b.kalan });
@@ -2728,48 +2931,54 @@ function giderKaydet(id) {
 }
 
 /* Kiracı hesap dökümü */
-function dokumVerisi(d) {
-  var bas = baslangicAyi(d), giris = d.girisTarihi || (bas ? bas + '-01' : '');
+function dokumVerisi(d, a) {
+  var e = a ? eskiBul(d, a) : null, bas = e ? e.giris : baslangicAyi(d), son = e ? e.cikis : '9999-99';
+  var giris = e ? (e.onceki && e.onceki.girisTarihi) || bas + '-01' : d.girisTarihi || (bas ? bas + '-01' : '');
+  var cikisGun = e ? e.cikisTarihi || e.cikis + '-31' : '9999';
+  /* Kömür ve diğer ödemeler tarihine göre kiracıya yazılır; sonraki kiracının girişine kadar gelen geç ödeme de çıkanındır */
+  if (e) { var sonraki = (d.eskiKiracilar || []).filter(function (k) { return k.giris > e.cikis; }).map(function (k) { return k.giris; }).concat(d.bos ? [] : [baslangicAyi(d)]).filter(function (g) { return g > e.cikis; }).sort()[0]; cikisGun = sonraki ? sonraki + '-00' : '9999'; }
   var l = DB.odemeler.filter(function (o) {
     if (o.daireId !== d.id) return false;
-    if ((o.tur === 'kira' || o.tur === 'aidat') && o.donem) return !bas || o.donem >= bas;
-    return !giris || (o.tarih || '') >= giris;
-  }).sort(function (a, b) { return (b.tarih + b.kayit) < (a.tarih + a.kayit) ? -1 : 1; });
+    if ((o.tur === 'kira' || o.tur === 'aidat') && o.donem) return (!bas || o.donem >= bas) && o.donem <= son;
+    return (!giris || (o.tarih || '') >= giris) && (o.tarih || '') < cikisGun;
+  }).sort(function (x, y) { return (y.tarih + y.kayit) < (x.tarih + x.kayit) ? -1 : 1; });
   var top = { kira: 0, aidat: 0, komur: 0, diger: 0 };
   l.forEach(function (o) { top[o.tur in top ? o.tur : 'diger'] += +o.tutar || 0; });
-  var borc = kiraBorclari(d).reduce(function (t, b) { return t + b.kalan; }, 0);
-  var kSez = komurSezonBul(sezonu(bugun())), kk = komurDurum(d, kSez);
-  return { l: l, top: top, borc: borc, komurKalan: kk ? kk.kalan : 0, sezon: kSez ? kSez.sezon : '', giris: giris };
+  var kSez = komurSezonBul(sezonu(bugun())), kk = komurDurum(d, kSez), dep = depozitoDurumu(d);
+  return { l: l, top: top, giris: giris, cikis: e ? e.cikis : '', ad: e ? e.ad || 'Eski kiracı' : d.kiraci || (d.bos ? bosAdi(d) : ''), tel: e ? e.telefon : d.telefon,
+    kira: e ? kiraTutari(d, e.cikis) : +d.kira || 0, borc: e ? eskiKiraciBorcu(d, e) : kiraciBorclari(d).reduce(function (t, b) { return t + b.kalan; }, 0),
+    komurKalan: e ? eskiKomur(d, e) : kk ? kk.kalan : 0, sezon: e ? (e.komurKalan || []).map(function (x) { return x.sezon; }).join(', ') : kSez ? kSez.sezon : '',
+    depozito: e ? depozitoMetni(e).replace(/^Depozito /, '') || (+e.depozito ? TL(e.depozito) : '-') : dep === 'alindi' ? (+d.depozito ? TL(d.depozito) + ' alındı' : 'Alındı') : dep === 'alinmadi' ? 'Alınmadı' : '-' };
 }
-function dokumMetni(d) {
-  var v = dokumVerisi(d), dep = depozitoDurumu(d);
-  var m = 'Elif Apartmanı – Daire ' + d.no + ' hesap dökümü\n' + (d.kiraci || '') + '\n' + tarihAdi(bugun()) + '\n\n' +
-    'Giriş: ' + (v.giris ? tarihAdi(v.giris) : '-') + '\nAylık kira: ' + TL(d.kira) + '\n' +
+function dokumMetni(d, a) {
+  var v = dokumVerisi(d, a);
+  var m = 'Elif Apartmanı – Daire ' + d.no + ' hesap dökümü\n' + v.ad + '\n' + tarihAdi(bugun()) + '\n\n' +
+    'Giriş: ' + (v.giris ? tarihAdi(v.giris) : '-') + (v.cikis ? '\nSon ay: ' + ayAdi(v.cikis) : '') + '\nAylık kira: ' + TL(v.kira) + '\n' +
     'Ödenen kira: ' + TL(v.top.kira) + '\nÖdenen aidat: ' + TL(v.top.aidat) + '\nÖdenen kömür: ' + TL(v.top.komur) + '\n' +
     'Kira/aidat borcu: ' + (v.borc ? TL(v.borc) : 'Yok') + '\n' + (v.sezon ? 'Kömür borcu (' + v.sezon + '): ' + (v.komurKalan > 0 ? TL(v.komurKalan) : 'Yok') + '\n' : '') +
-    'Depozito: ' + (dep === 'alindi' ? (+d.depozito ? TL(d.depozito) + ' alındı' : 'Alındı') : dep === 'alinmadi' ? 'Alınmadı' : '-') + '\n\nÖdemeler:\n';
+    'Depozito: ' + v.depozito + '\n\nÖdemeler:\n';
   m += v.l.map(function (o) {
     var ne = (TUR[o.tur] || 'Diğer') + ((o.tur === 'kira' || o.tur === 'aidat') && o.donem ? ' ' + ayAdi(o.donem) : o.tur === 'komur' && o.donem ? ' ' + o.donem : '');
     return '• ' + tarihAdi(o.tarih) + ' – ' + ne + ': ' + TL(o.tutar);
   }).join('\n');
   return m;
 }
-function dokumSayfasi(id) {
+function dokumSayfasi(id, a) {
   var d = daireBul(id); if (!d) return;
   sayfaAc({
     baslik: function () { return 'Daire ' + d.no + ' hesap dökümü'; },
     ciz: function () {
-      var v = dokumVerisi(d), dep = depozitoDurumu(d);
-      var h = '<section class="card"><div class="dk-bas"><span class="no">' + esc(d.no) + '</span><span><b>' + esc(d.kiraci || bosAdi(d)) + '</b>' +
-        '<small>Giriş ' + (v.giris ? esc(tarihAdi(v.giris)) : '-') + ' · Kira ' + TL(d.kira) + '</small></span></div>' +
+      var v = dokumVerisi(d, a), veri = 'data-id="' + d.id + '"' + (a ? ' data-k="' + esc(a) + '"' : '');
+      var h = '<section class="card"><div class="dk-bas"><span class="no">' + esc(d.no) + '</span><span><b>' + esc(v.ad) + '</b>' +
+        '<small>Giriş ' + (v.giris ? esc(tarihAdi(v.giris)) : '-') + (v.cikis ? ' · Son ay ' + esc(ayAdi(v.cikis)) : '') + ' · Kira ' + TL(v.kira) + '</small></span></div>' +
         '<div class="dk-kutular">' +
         '<div class="dk-kutu' + (v.borc ? ' kotu' : ' iyi') + '"><small>Kira / aidat borcu</small><b>' + (v.borc ? TL(v.borc) : 'Yok') + '</b></div>' +
         '<div class="dk-kutu' + (v.komurKalan > 0 ? ' kotu' : ' iyi') + '"><small>Kömür borcu</small><b>' + (v.komurKalan > 0 ? TL(v.komurKalan) : 'Yok') + '</b></div></div>' +
         '<dl class="kv"><dt>Ödenen kira</dt><dd>' + TL(v.top.kira) + '</dd><dt>Ödenen aidat</dt><dd>' + TL(v.top.aidat) + '</dd>' +
         '<dt>Ödenen kömür</dt><dd>' + TL(v.top.komur) + '</dd>' + (v.top.diger ? '<dt>Diğer</dt><dd>' + TL(v.top.diger) + '</dd>' : '') +
-        '<dt>Depozito</dt><dd>' + (dep === 'alindi' ? (+d.depozito ? TL(d.depozito) : 'Alındı') : dep === 'alinmadi' ? '<span style="color:var(--bad)">Alınmadı</span>' : '–') + '</dd></dl></section>' +
-        '<div class="actions">' + (waNumara(d.telefon) ? '<button type="button" class="btn wa-tam" data-act="dokum-wa" data-id="' + d.id + '">WhatsApp ile gönder</button>' : '') +
-        '<button type="button" class="btn ghost" data-act="dokum-paylas" data-id="' + d.id + '">Dosya olarak paylaş</button></div>' +
+        '<dt>Depozito</dt><dd>' + esc(v.depozito) + '</dd></dl></section>' +
+        '<div class="actions">' + (waNumara(v.tel) ? '<button type="button" class="btn wa-tam" data-act="dokum-wa" ' + veri + '>WhatsApp ile gönder</button>' : '') +
+        '<button type="button" class="btn ghost" data-act="dokum-paylas" ' + veri + '>Dosya olarak paylaş</button></div>' +
         '<section class="card">' + baslik('saat', 'Ödemeler (' + v.l.length + ')') +
         (v.l.length ? '<div class="list">' + v.l.map(function (o) { return odemeSatiri(o, false); }).join('') + '</div>' : '<p class="empty">Ödeme kaydı yok.</p>') + '</section>';
       return h;
@@ -2795,18 +3004,88 @@ Object.assign(EYLEM, {
     var l = document.querySelectorAll('.gd-kat');
     for (var i = 0; i < l.length; i++) l[i].classList.toggle('on', l[i] === el);
   },
-  'dokum': function (el) { dokumSayfasi(el.dataset.id); },
+  'dokum': function (el) { dokumSayfasi(el.dataset.id, el.dataset.k); },
   'dokum-wa': function (el) {
-    var d = daireBul(el.dataset.id), n = waNumara(d && d.telefon);
+    var d = daireBul(el.dataset.id), n = d && waNumara(dokumVerisi(d, el.dataset.k).tel);
     if (!n) { toast('Telefon numarası yok'); return; }
-    var url = 'https://wa.me/' + n + '?text=' + encodeURIComponent(dokumMetni(d));
+    var url = 'https://wa.me/' + n + '?text=' + encodeURIComponent(dokumMetni(d, el.dataset.k));
     if (BR && BR.openUrl) BR.openUrl(url); else window.open(url);
   },
   'dokum-paylas': function (el) {
     var d = daireBul(el.dataset.id); if (!d) return;
     var ad = 'Daire ' + d.no + ' hesap dokumu ' + bugun() + '.txt';
-    if (BR && BR.shareFile) BR.shareFile(dokumMetni(d), ad, 'text/plain');
-    else kopyala(dokumMetni(d), 'Hesap dökümü');
+    if (BR && BR.shareFile) BR.shareFile(dokumMetni(d, el.dataset.k), ad, 'text/plain');
+    else kopyala(dokumMetni(d, el.dataset.k), 'Hesap dökümü');
+  }
+});
+
+/* ---------- Kayıt kontrolü: şüpheli kayıtları listeler, hiçbir şeyi kendiliğinden değiştirmez ---------- */
+function kayitKontrol() {
+  var g = [], var_ = {}, no = {};
+  function ekle(baslik_, not, l) { if (l.length) g.push({ b: baslik_, n: not, l: l }); }
+  DB.daireler.forEach(function (d) { var_[d.id] = d; var k = String(d.no).trim().toLocaleLowerCase('tr'); (no[k] = no[k] || []).push(d); });
+  function odSatir(o, alt) { return { u: (var_[o.daireId] ? 'Daire ' + var_[o.daireId].no + ' · ' : '') + odemeAdi(o) + ' · ' + TL(o.tutar), a: alt || tarihAdi(o.tarih) + (o.kim ? ' · ' + kisaKim(o.kim) : ''), act: 'odeme-duzenle', id: o.id }; }
+  var cift = {};
+  DB.odemeler.forEach(function (o) { if (!o.donem || o.ciftOlur || o.tur === 'diger') return; var k = [o.daireId, o.tur, o.donem, o.tutar].join('|'); (cift[k] = cift[k] || []).push(o); });
+  var ciftL = [];
+  Object.keys(cift).forEach(function (k) {
+    var l = cift[k], d = var_[l[0].daireId]; if (l.length < 2 || !d) return;
+    var r = l[0].tur === 'komur' ? komurDurum(d, komurSezonBul(l[0].donem)) : kiraDurum(d, l[0].donem)[l[0].tur];
+    if (r && r.odenen > r.beklenen + 1) l.slice(1).forEach(function (o) { ciftL.push(odSatir(o, l.length + ' kez yazılmış, borcu aşıyor')); });
+  });
+  ekle('İki kez girilmiş olabilir', 'Dokunup fazlasını silin.', ciftL);
+  var fz = [], ara = [], kirasiz = [];
+  daireler().forEach(function (d) {
+    fazlaOdemeler(d, true).forEach(function (x) {
+      var h = fazlaHedef(d, x);
+      fz.push({ u: 'Daire ' + d.no + ' · ' + ayAdi(x.ym) + (x.tur === 'kira' ? ' kirası' : ' aidatı'), a: TL(x.fazla) + ' fazla', act: h ? 'fazla-tasi' : '', id: d.id, ym: x.ym, tur: x.tur, dg: h ? ayKisa(h) + ' ayına' : '' });
+    });
+    /* Sonraki ayları ödenmişken arada açık kalan ay: çoğu kez unutulmuş giriştir */
+    var b = kiraBorclari(d), sonOd = DB.odemeler.reduce(function (m, o) { return o.daireId === d.id && o.tur === 'kira' && o.donem > m ? o.donem : m; }, '');
+    b.forEach(function (x) { if (x.ym < sonOd) ara.push({ u: 'Daire ' + d.no + ' · ' + ayAdi(x.ym), a: TL(x.kalan) + ' açık, sonraki aylar ödenmiş' + (kiraciAdi(d, x.ym) !== d.kiraci ? ' · ' + kiraciAdi(d, x.ym) : ''), act: 'ay-hucre', id: d.id, ym: x.ym }); });
+    if (!d.bos && !(+d.kira > 0)) kirasiz.push({ u: 'Daire ' + d.no + (d.kiraci ? ' · ' + d.kiraci : ''), a: 'Kira tutarı girilmemiş', act: 'daire-duzenle', id: d.id });
+  });
+  ekle('Fazla ödeme', 'Fazlası ilk açık aya geçirilebilir; toplam değişmez.', fz);
+  ekle('Arada açık kalan aylar', 'Ödendiyse dokunup ödemeyi girin.', ara);
+  ekle('Kirası olmayan', '', kirasiz);
+  ekle('Kiracısı olmayan aya yazılmış', 'Bu ayda dairede kiracı görünmüyor. Ayı yanlış seçilmiş olabilir.', DB.odemeler.filter(function (o) { var d = var_[o.daireId]; return d && (o.tur === 'kira' || o.tur === 'aidat') && o.donem && o.donem >= ayEkle(buAy(), -36) && !kiraciDonemi(d, o.donem); }).map(function (o) { return odSatir(o); }));
+  ekle('Dairesi silinmiş', '', DB.odemeler.filter(function (o) { return !var_[o.daireId]; }).map(function (o) { return odSatir(o); }));
+  ekle('Aynı numaralı daireler', '', Object.keys(no).filter(function (k) { return no[k].length > 1; }).map(function (k) { return { u: 'Daire ' + no[k][0].no, a: no[k].length + ' kayıt var', act: 'daire-ac', id: no[k][1].id }; }));
+  return g;
+}
+/* Artık istenmeyen kimlik ve kefil bilgileri (eski kayıtlarda kalmış olabilir) */
+var ESKI_KIMLIK = ['tc', 'kefilAd', 'kefilTel'];
+function kimlikKalanlar() {
+  var l = [];
+  DB.daireler.forEach(function (d) { [d].concat(d.eskiKiracilar || []).forEach(function (k) { [k, k.onceki].forEach(function (x) { if (x && ESKI_KIMLIK.some(function (a) { return x[a]; })) l.push(x); }); }); });
+  return l;
+}
+function kontrolSayfasi() {
+  sayfaAc({
+    baslik: function () { return 'Kayıt kontrolü'; },
+    ciz: function () {
+      var g = kayitKontrol(), kk = kimlikKalanlar().length;
+      if (!g.length && !kk) return bosDurum('fis', 'Şüpheli kayıt yok, hesaplar tutuyor.');
+      return g.map(function (x) {
+        return '<section class="card">' + baslik('uyari', x.b + ' (' + x.l.length + ')') + (x.n ? '<p class="note">' + x.n + '</p>' : '') + '<div class="list">' + x.l.slice(0, 40).map(function (s_) {
+          var veri = 'data-act="' + s_.act + '" data-id="' + esc(s_.id) + '"' + (s_.ym ? ' data-ym="' + s_.ym + '"' : '') + (s_.tur ? ' data-tur="' + s_.tur + '"' : '');
+          var ic = '<span class="row-main"><span class="row-title sar">' + esc(s_.u).replace(/ ₺/g, '\u00a0₺') + '</span><span class="row-sub">' + esc(s_.a).replace(/ ₺/g, '\u00a0₺') + '</span></span>';
+          return s_.dg ? '<div class="row-wrap"><div class="row">' + ic + '</div><button type="button" class="btn small ghost" ' + veri + '>' + esc(s_.dg) + '</button></div>'
+            : '<div class="row-wrap">' + (s_.act && s_.act !== 'fazla-tasi' ? '<button type="button" class="row" ' + veri + '>' + ic + '</button>' : '<div class="row">' + ic + '</div>') + '</div>';
+        }).join('') + '</div>' + (x.l.length > 40 ? '<p class="note">ve ' + (x.l.length - 40) + ' kayıt daha</p>' : '') + '</section>';
+      }).join('') + (kk ? '<section class="card">' + baslik('kilit', 'Eski kimlik bilgileri') + '<p class="note">' + kk + ' kayıtta artık kullanılmayan T.C. kimlik ya da kefil bilgisi duruyor.</p><button type="button" class="btn danger block" data-act="kimlik-sil">Bu bilgileri sil</button></section>' : '');
+    }
+  });
+}
+Object.assign(EYLEM, {
+  'kontrol': function () { kontrolSayfasi(); },
+  'fazla': function () { kontrolSayfasi(); },
+  'fazla-tasi': function (el) {
+    var d = daireBul(el.dataset.id), x = fazlaOdemeler(d, true).filter(function (f) { return f.ym === el.dataset.ym && f.tur === el.dataset.tur; })[0]; if (!x) return;
+    onayla('Daire ' + d.no + ': ' + ayAdi(x.ym) + (x.tur === 'kira' ? ' kirasının' : ' aidatının') + ' ' + TL(x.fazla) + ' fazlası ' + ayAdi(fazlaHedef(d, x)) + ' ayına yazılacak.', 'Geçir', function () { var h = fazlaTasi(d, x); kaydet(); sayfaKapat(); yenile(); toast(h ? ayAdi(h) + ' ayına yazıldı, kayıt güncellendi' : 'Açık ay bulunamadı'); });
+  },
+  'kimlik-sil': function () {
+    onayla('Eski kayıtlardaki T.C. kimlik ve kefil bilgileri bütün telefonlardan silinecek.', 'Sil', function () { kimlikKalanlar().forEach(function (x) { ESKI_KIMLIK.forEach(function (a) { if (x[a]) x[a] = ''; }); }); kaydet(); sayfaKapat(); yenile(); toast('Eski kimlik bilgileri silindi'); });
   }
 });
 
@@ -2825,10 +3104,17 @@ function makbuzGonder(d, odemeler) {
   var url = 'https://wa.me/' + n + '?text=' + encodeURIComponent(m);
   if (BR && BR.openUrl) BR.openUrl(url); else window.open(url);
 }
+/* TÜFE ay ay saklanır: artış ayının oranı yazılmışsa o, yoksa en son yazılan kullanılır */
+function tufeOrani(d) {
+  var t = d && sonrakiArtis(d), m = DB.ayarlar.tufeAylik || {};
+  return +(t && m[t.slice(0, 7)]) || +DB.ayarlar.tufe || 0;
+}
+/* Yasal sınır aşılmasın diye 50 ₺'ye AŞAĞI yuvarlanır */
+function artisliKira(kira, oran) { return Math.floor((+kira || 0) * (1 + oran / 100) / 50 + 1e-9) * 50; }
 function oneriKira(d) {
-  var o = +DB.ayarlar.tufe;
+  var o = tufeOrani(d);
   if (!(o > 0) || !(+d.kira > 0) || d.bos) return 0;
-  return Math.round(+d.kira * (1 + o / 100) / 50) * 50;
+  return artisliKira(d.kira, o);
 }
 function yaziBoyu() { try { return +localStorage.getItem('elif-yazi') || 1; } catch (e) { return 1; } }
 function yaziBoyuUygula() {
@@ -2881,9 +3167,10 @@ function beyanBildirimi(gun0, son) {
   if (t < gun0 || t > son) return [];
   var onceki = String(y - 1), top = 0;
   DB.odemeler.forEach(function (o) { if (o.tur === 'kira' && (o.tarih || '').slice(0, 4) === onceki) top += +o.tutar || 0; });
-  if (!top) return [];
+  var gb = (DB.konaklamalar || []).reduce(function (x, k) { return x + konAlinan(k, onceki); }, 0);
+  if (!top && !gb) return [];
   return [{ tarih: t, tur: 'beyan', baslik: 'Kira geliri beyannamesi', daireler: [],
-    metin: onceki + ' yılında tahsil edilen kira geliri: ' + TL(top) + '\nBeyanname için bu tutarı muhasebecinize iletin.' }];
+    metin: onceki + ' yılında tahsil edilen kira geliri: ' + TL(top) + (gb ? '\nGünübirlik gelir (ayrı): ' + TL(gb) : '') + '\nBeyanname için bu tutarları muhasebecinize iletin.' }];
 }
 function ekAyarlarHtml() {
   var v = yaziBoyu(), A = DB.ayarlar;
@@ -2914,7 +3201,9 @@ Object.assign(EYLEM, {
     yaziBoyuUygula(); ciz();
   },
   'ek-ayar-kaydet': function () {
-    DB.ayarlar.tufe = sayi($('#a-tufe').value) || 0;
+    var tf = sayi($('#a-tufe').value) || 0;
+    if (tf !== (+DB.ayarlar.tufe || 0)) { DB.ayarlar.tufeAylik = DB.ayarlar.tufeAylik || {}; DB.ayarlar.tufeAylik[buAy()] = tf; }
+    DB.ayarlar.tufe = tf;
     DB.ayarlar.ilanTel = $('#a-ilantel').value.trim();
     kaydet(); ciz(); toast('Kaydedildi');
   },
@@ -2973,9 +3262,11 @@ function widgetGuncelle() {
   var isler = typeof acikIsler === 'function' ? acikIsler().length : 0;
   var art = daireler().map(function (d) { var t = sonrakiArtis(d); return t && !artisYapildiMi(d, t) ? t : null; })
     .filter(function (t) { return t && gunFark(bugun(), t) <= 30; }).sort();
-  var gun = +bugun().slice(8), vade = gun <= 15 ? cur : ayEkle(cur, 1);
+  /* En çok dairenin ödeme günü */
+  var gs = {}, og = 15; DB.daireler.forEach(function (d) { if (d.bos) return; var g = +d.odemeGunu || 15; gs[g] = (gs[g] || 0) + 1; if (gs[g] > (gs[og] || 0)) og = g; });
+  var gun = +bugun().slice(8), vade = gun <= og ? cur : ayEkle(cur, 1);
   var n = new Date(), o = {
-    ay: ayAdi(cur) + ' · sonraki ödeme 15 ' + AYLAR[+vade.slice(5) - 1],
+    ay: ayAdi(cur) + ' · sonraki ödeme ' + og + ' ' + AYLAR[+vade.slice(5) - 1],
     saat: pad(n.getHours()) + ':' + pad(n.getMinutes()),
     buyuk: !bekleyen ? 'Herkes ödedi' : geciken ? geciken + ' daire gecikti' : bekleyen + ' daire bekleniyor',
     renk: !bekleyen ? '#1B7A4C' : geciken ? '#B3362A' : '#1D5B8F',
@@ -3059,6 +3350,12 @@ var REHBER = [
     ['Bildirim saatini nasıl değiştiririm?', 'Ayarlar → Bildirimler → “Bildirim saati”.', 'sekme:ayarlar'],
     ['Bildirimden ödeme işaretlenebilir mi?', 'Evet. Kira bildiriminin altındaki “Ödendi işaretle”ye dokunun; bildirimdeki daireler listelenir, ödeyenin ✓ işaretine basın.', ''],
     ['Bildirim gelmiyor, ne yapmalıyım?', 'Ayarlar → Bildirimler → “Deneme bildirimi gönder”. Gelmezse telefon ayarlarında Elif Apartmanı için bildirim iznini ve pil tasarrufu kısıtlamasını kontrol edin.', 'sekme:ayarlar']
+  ] },
+  { k: 'Kiracı çıkışı ve düzeltme', ik: 'cikis', l: [
+    ['Kiracı çıkınca ne yapmalıyım?', 'Daire → “Kiracı çıktı”. Kalan kira, aidat, kömür ve depozito görünür. Ay ortasında çıktıysa “Gün hesabı”na dokunun. Yanlış kaydettiyseniz Eski kiracılar bölümündeki “Çıkışı geri al” kiracıyı geri getirir.', ''],
+    ['Aidat arttı, eski aylar değişir mi?', 'Hayır. Ayarlar → Aidat’ta yeni tutarın başladığı ayı seçin; önceki aylar eski tutarla kalır.', 'sekme:ayarlar'],
+    ['Kira artışını yanlış girdim.', 'Daire sayfasında Kira artışları bölümündeki “Son artışı geri al”a dokunun.', ''],
+    ['Kayıtlarda yanlışlık var mı, nasıl bakarım?', 'Ayarlar → “Kayıtları kontrol et”. Çift ve fazla ödemeleri, arada açık kalan ayları listeler. Siz dokunmadan hiçbir şey değişmez.', 'sekme:ayarlar']
   ] },
   { k: 'Ortak kullanım ve yedek', ik: 'bulut', l: [
     ['Üç telefon nasıl aynı kayıtları görüyor?', 'Her telefonda kendi e‑postanızla giriş yaptığınızda kayıtlar Firebase üzerinden eşitlenir. Bir telefonda girilen ödeme birkaç saniye içinde diğerlerinde görünür.', 'sekme:ayarlar'],
@@ -3616,8 +3913,9 @@ function sozlesmeSayfasi(id) {
   });
 }
 function sozlesmeOzelVarsayilan(d) {
-  var A = DB.ayarlar.aidat || {};
-  return '1. Kiracı, aylık kiraya ek olarak bina aidatını öder. Aidat Ekim–Nisan aylarında ' + TL(A.kis) + ', diğer aylarda ' + TL(A.yaz) + ' olup kira ile birlikte ödenir; bina yönetimince değiştirilebilir.\n' +
+  var A = DB.ayarlar.aidat || {}, ay = AYLAR[(+A.kisBas || 10) - 1] + '–' + AYLAR[(+A.kisBit || 4) - 1];
+  if (d && d.aidatYaz !== undefined && d.aidatYaz !== null && d.aidatYaz !== '') A = { yaz: d.aidatYaz, kis: d.aidatKis };
+  return '1. Kiracı, aylık kiraya ek olarak bina aidatını öder. Aidat ' + ay + ' aylarında ' + TL(A.kis) + ', diğer aylarda ' + TL(A.yaz) + ' olup kira ile birlikte ödenir; bina yönetimince değiştirilebilir.\n' +
     '2. Merkezi kalorifer kömür bedeli, her ısınma sezonu başında daireye düşen petek payına göre kiracı tarafından ödenir.\n' +
     '3. Elektrik, su ve doğalgaz gibi abonelikler kiracı adına yapılır; kullanım bedelleri kiracıya aittir.\n' +
     '4. Kiracı daireyi kiraya veren yazılı izni olmadan başkasına kiralayamaz, devredemez.\n' +
@@ -3646,7 +3944,7 @@ function sozlesmeHtml(d, x) {
   var madde = [
     'Kiralanan, yukarıda adresi yazılı bağımsız bölümdür ve yalnızca konut olarak kullanılacaktır.',
     'Kira süresi ' + esc(x.sure) + ' yıl olup ' + esc(tarihAdi(x.bas)) + ' tarihinde başlar' + (bit ? ', ' + esc(tarihAdi(bit)) + ' tarihinde sona erer' : '') + '. Süre bitiminde kiracı on beş gün önceden yazılı bildirimde bulunmadıkça sözleşme aynı koşullarla bir yıl uzamış sayılır.',
-    'Aylık kira bedeli ' + TL(x.kira) + ' (' + yaziyla(x.kira) + ' Türk lirası) olup her ayın ' + esc(x.gun) + '. günü ' + (x.iban ? 'kiraya verenin ' + esc(x.iban) + ' numaralı hesabına ya da elden' : 'kiraya verene elden ya da bildireceği hesaba') + ' ödenir.',
+    'Aylık kira bedeli ' + TL(x.kira) + ' (' + yaziyla(x.kira) + ' Türk lirası) olup her ayın ' + esc(x.gun) + '. günü ' + (x.iban ? 'kiraya verenin ' + esc(x.iban) + ' numaralı hesabına' : 'kiraya verenin bildireceği hesaba') + ' banka ya da PTT aracılığıyla ödenir.',
     'Kira bedeli her kira yılının başında, bir önceki kira yılının on iki aylık tüketici fiyat endeksi ortalamasındaki değişim oranını geçmemek üzere artırılır (Türk Borçlar Kanunu m. 344).',
     'Kiracı, sözleşme imzasında ' + TL(x.dep) + ' (' + yaziyla(x.dep) + ' Türk lirası) depozito öder. Depozito, kiralanan teslim edilirken hasar ve borç bulunmazsa iade edilir.',
     'Kiracı kiralananı özenle kullanmak, komşulara saygı göstermek ve kiraya verenin yazılı izni olmadan kiralananda değişiklik yapmamakla yükümlüdür. Olağan kullanım dışındaki hasarları kiracı karşılar.',
@@ -3690,6 +3988,7 @@ Object.assign(EYLEM, {
     var d = daireBul(el.dataset.id), x = sozlesmeVeri();
     if (!x.kiraci) { toast('Kiracı adını yazın'); return; }
     if (x.tc && !/^\d{11}$/.test(x.tc)) { toast('T.C. kimlik no 11 haneli olmalı'); return; }
+    if (x.kira > 0 && x.dep > x.kira * 3) { toast('Depozito üç aylık kirayı aşamaz (Türk Borçlar Kanunu m. 342)'); return; }
     sozlesmeAyarSakla(x);
     var html = sozlesmeHtml(d, x), ad = 'Kira sozlesmesi Daire ' + d.no;
     if (BR && BR.yazdir) BR.yazdir(html, ad);
@@ -3800,7 +4099,7 @@ function komutCalistir() {
       sayfaKapat();
       if (el) el.value = '';
       if (r.hizli) { EYLEM['hizli-odendi']({ dataset: { id: r.d.id, ym: r.ym } }); return; }
-      var o = { id: yeniId(), kayit: new Date().toISOString(), daireId: r.d.id, tur: r.tur, donem: r.donem, tutar: r.tutar, tarih: bugun(), sekil: 'Nakit', aciklama: '', not: '' };
+      var o = { id: yeniId(), kayit: new Date().toISOString(), daireId: r.d.id, tur: r.tur, donem: r.donem, tutar: r.tutar, tarih: bugun(), sekil: '', aciklama: '', not: '' };
       DB.odemeler.push(o); kaydet(); yenile();
       toast('Daire ' + r.d.no + ' · ' + r.ozet + ' kaydedildi', function () {
         DB.odemeler = DB.odemeler.filter(function (x) { return x.id !== o.id; }); kaydet(); yenile(); toast('Geri alındı');
@@ -3835,7 +4134,7 @@ if (typeof document !== 'undefined') {
 /* ---------- Kira artışı bildirimi: hazır WhatsApp mesajı ---------- */
 function artisMesaji(d) {
   var t = sonrakiArtis(d) || bugun(), yeni = oneriKira(d);
-  var oran = +DB.ayarlar.tufe;
+  var oran = tufeOrani(d);
   return (d.kiraci ? 'Sayın ' + d.kiraci : 'Merhaba') + ',\n' +
     'Elif Apartmanı Daire ' + d.no + ' için yıllık kira artış dönemimiz ' + tarihAdi(t) + ' tarihinde başlıyor.\n' +
     (yeni ? 'Yasal sınır olan yıllık TÜFE ortalaması' + (oran ? ' (%' + NF.format(oran) + ')' : '') + ' oranında, ' + ayAdi(t.slice(0, 7)) + ' ayından itibaren aylık kiranız ' + TL(d.kira) + ' yerine ' + TL(yeni) + ' olacaktır.\n'
@@ -4087,6 +4386,16 @@ function konUyarilari(x, kid) {
   return l;
 }
 /* Çıkışı belli konaklamada toplamdan fazla para alınmışsa */
+/* Her ödeme ayrı yazılır: k.odemeler [{id, tutar, tarih, sekil, kim}]. alinan = listedekiler + daha önce toptan yazılan. */
+function konOdemeEkle(k, t, sekil) {
+  var o = { id: yeniId(), tutar: t, tarih: bugun(), sekil: sekil || '', kim: kimdir() };
+  k.odemeler = (k.odemeler || []).concat([o]); k.alinan = (+k.alinan || 0) + t; degDamga(k);
+  return o.id;
+}
+function konOdemeSil(k, id) {
+  var o = (k.odemeler || []).filter(function (x) { return x.id === id; })[0]; if (!o) return;
+  k.odemeler = k.odemeler.filter(function (x) { return x !== o; }); k.alinan = Math.max(0, (+k.alinan || 0) - o.tutar);
+}
 function konFazla(k, alinan) {
   var belli = k.cikti || (k.cikis && k.cikis > bugun());
   return belli && alinan > konToplam(k) ? ['Toplam ' + TL(konToplam(k)) + ', alınan ' + TL(alinan) + ' oluyor: ' + TL(alinan - konToplam(k)) + ' fazla.'] : [];
@@ -4113,9 +4422,22 @@ Object.assign(EYLEM, {
         return '<div class="form"><dl class="kv"><dt>👤 Misafir</dt><dd>' + esc(k.ad || 'Misafir') + '</dd><dt>🌙 Toplam</dt><dd>' + konGece(k) + ' gece = <b>' + TL(konToplam(k)) + '</b></dd>' +
           '<dt>✅ Alınan</dt><dd style="color:var(--ok)">' + TL(k.alinan || 0) + '</dd><dt>⏳ Kalan</dt><dd style="color:var(--bad)"><b>' + TL(konKalan(k)) + '</b></dd></dl>' +
           '<div class="field"><label for="ko-tutar">Alınan tutar (₺)</label><input id="ko-tutar" inputmode="decimal" value="' + konKalan(k) + '"></div>' +
-          '<button type="button" class="btn ok block" data-act="kon-odeme-kaydet" data-k="' + k.id + '">💵 Kaydet</button></div>';
+          '<div class="field"><span class="lbl">Nasıl ödendi?</span><div class="seg" id="ko-sekil">' + ['Nakit', 'Banka'].map(function (x) { return '<button type="button" data-act="ko-sekil" data-v="' + x + '">' + x + '</button>'; }).join('') + '</div></div>' +
+          '<button type="button" class="btn ok block" data-act="kon-odeme-kaydet" data-k="' + k.id + '">💵 Kaydet</button></div>' +
+          ((k.odemeler || []).length ? '<section class="card">' + baslik('saat', 'Alınan ödemeler') + '<div class="list">' + k.odemeler.slice().reverse().map(function (o) {
+            return '<div class="row-wrap"><div class="row"><span class="row-main"><span class="row-title">' + TL(o.tutar) + '</span><span class="row-sub">' + esc([tarihAdi(o.tarih, false), o.sekil, kisaKim(o.kim)].filter(Boolean).join(' · ')) + '</span></span></div>' +
+              '<button type="button" class="btn small ghost" data-act="kon-odeme-sil" data-k="' + k.id + '" data-o="' + o.id + '">Sil</button></div>';
+          }).join('') + '</div></section>' : '');
       }
     });
+  },
+  'ko-sekil': function (el) {
+    S.konSekil = S.konSekil === el.dataset.v ? '' : el.dataset.v;
+    document.querySelectorAll('#ko-sekil button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === S.konSekil); });
+  },
+  'kon-odeme-sil': function (el) {
+    var kid = el.dataset.k, oid = el.dataset.o;
+    onayla('Bu ödeme silinecek, alınan tutar azalacak.', 'Ödemeyi sil', function () { var k = konBul(kid); if (k) { konOdemeSil(k, oid); degDamga(k); kaydet(); } sayfaKapat(); yenile(); toast('Ödeme silindi'); });
   },
   'kon-odeme-kaydet': function (el) {
     var k = (DB.konaklamalar || []).filter(function (x) { return x.id === el.dataset.k; })[0]; if (!k) return;
@@ -4123,8 +4445,8 @@ Object.assign(EYLEM, {
     var kid = k.id;
     uyariSor('kon-odeme-kaydet', konFazla(k, (+k.alinan || 0) + t), function () {
       k = konBul(kid); if (!k) return;
-      k.alinan = (+k.alinan || 0) + t; degDamga(k); kaydet(); sayfaKapat(); yenile();
-      toast('Daire ' + k.daire + ' · ' + TL(t) + ' alındı' + (konKalan(k) ? ', kalan ' + TL(konKalan(k)) : ''), function () { konGeriAl(kid, function (x) { x.alinan = Math.max(0, (+x.alinan || 0) - t); }); });
+      var oid = konOdemeEkle(k, t, S.konSekil); kaydet(); sayfaKapat(); yenile();
+      toast('Daire ' + k.daire + ' · ' + TL(t) + ' alındı' + (konKalan(k) ? ', kalan ' + TL(konKalan(k)) : ''), function () { konGeriAl(kid, function (x) { konOdemeSil(x, oid); }); });
     });
   },
   'kon-liste': function (el) { konListeSayfasi(el.dataset.tip, el.dataset.kap); },

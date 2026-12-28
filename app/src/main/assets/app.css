@@ -1061,3 +1061,5 @@ body.koyu .e-1f464 { filter: brightness(2.4) saturate(.6); }
 .senk-govde { display: flex; flex-direction: column; gap: 14px; }
 .link.orta { align-self: center; min-height: 44px; }
 .soluk { font-weight: 500; color: var(--muted); }
+.esk-dugme { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 0 8px; }
+.esk-dugme .link { min-height: 40px; }
