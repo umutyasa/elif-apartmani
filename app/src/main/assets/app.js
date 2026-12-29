@@ -32,7 +32,22 @@ function yukle() {
   var raw = '';
   try { raw = BR ? BR.load() : (localStorage.getItem('elif-db') || ''); } catch (e) { raw = ''; }
   if (!raw) return;
-  try { DB = normalize(JSON.parse(raw)); } catch (e) { toast('Kayıtlar okunamadı'); }
+  try { DB = normalize(JSON.parse(raw)); } catch (e) { toast('Kayıtlar okunamadı'); return; }
+  if (BR && BR.oturumOku && DB._oturum) {
+    /* Giriş bilgisi ayrı dosyada durur, açılışta telefon tarafı ekler. Önceki sürümde kayıtların içindeydi: ilk açılışta ayrılır. */
+    var y = JSON.stringify(DB._oturum);
+    if (y === BR.oturumOku()) OTURUM_YAZILI = y; else kaydetYerel();
+  }
+}
+var OTURUM_YAZILI = null, YER_YOK = 0;
+/* Telefona yazılacak metin; giriş bilgisi ayrı dosyaya gider */
+function yazilacak() {
+  if (!(BR && BR.oturumYaz)) return JSON.stringify(DB);
+  var o = DB._oturum, y = o ? JSON.stringify(o) : '';
+  if (y !== OTURUM_YAZILI && BR.oturumYaz(y) !== false) OTURUM_YAZILI = y;
+  if (OTURUM_YAZILI !== y) return JSON.stringify(DB);
+  DB._oturum = undefined;
+  try { return JSON.stringify(DB); } finally { DB._oturum = o; }
 }
 function normalize(o) {
   var b = bosVeri();
@@ -71,9 +86,11 @@ function normalize(o) {
 var KAYIT_NO = 0;
 function kaydetYerel() {
   IDX = null; KAYIT_NO++;
-  var s = JSON.stringify(DB);
   try {
-    if (BR) BR.save(s); else localStorage.setItem('elif-db', s);
+    var s = yazilacak();
+    if (BR) {
+      if (BR.save(s) === false && Date.now() - YER_YOK > 20000) { YER_YOK = Date.now(); toast('Kaydedilemedi: telefonda boş yer kalmadı. Yer açıp yeniden deneyin.'); }
+    } else localStorage.setItem('elif-db', s);
   } catch (e) { toast('Kaydedilemedi'); }
 }
 function kaydet() {
@@ -698,7 +715,7 @@ function ciftKarti() {
   }).join('');
 }
 /* Güncellemeden sonra bir kez görünen kısa not; yeni sürümde kimlik ve satırlar değiştirilir */
-var SURUM_NOTU = { id: '66', l: ['Silinen gider, konaklama, arıza, teslim ve daire de Geçmiş → Silinenler’den geri gelir.', 'Kimin neyi değiştirdiği görünür: üstteki bulut işareti → Değişiklik geçmişi.', 'Kayıtların tamamı haftada bir ayrıca saklanır.', 'Yedekten yalnız eksik kayıtlar eklenebilir.'] };
+var SURUM_NOTU = { id: '67', l: ['Uygulama kapalıyken de öbür telefonların kayıtları alınır, bildirimler güncel tutarla gelir.', 'Bildirim gelmiyorsa nedeni: Ayarlar → Bildirimler çalışıyor mu?', 'Silinen gider, konaklama, arıza, teslim ve daire Geçmiş → Silinenler’den geri gelir.', 'Kimin neyi değiştirdiği: üstteki bulut işareti → Değişiklik geçmişi.', 'Başka telefonda çekilen fotoğrafın büyük hali de açılır.'] };
 function surumNotuKarti() {
   var g = ''; try { g = localStorage.getItem('elif-not') || ''; } catch (e) { return ''; }
   if (g === SURUM_NOTU.id || !DB.daireler.length) return '';
@@ -1174,7 +1191,8 @@ function vAyarlar() {
     '<div class="field"><label for="a-saat">Bildirim saati</label><select id="a-saat" data-change="a-saat">';
   for (var s = 7; s <= 21; s++) h += '<option value="' + s + '"' + (+A.saat === s ? ' selected' : '') + '>' + pad(s) + ':00</option>';
   h += '</select></div>' +
-    '<button type="button" class="btn ghost block" data-act="bildirim-dene">Deneme bildirimi gönder</button>';
+    '<button type="button" class="btn ghost block" data-act="bildirim-dene">Deneme bildirimi gönder</button>' +
+    (BR && BR.saglik ? '<button type="button" class="btn ghost block" data-act="bildirim-saglik">Bildirimler çalışıyor mu?</button>' : '');
   h += '</section>';
 
   var oto = {};
@@ -1204,6 +1222,7 @@ function vAyarlar() {
       : '<p class="note warn">Otomatik yedek klasörü seçilmedi.</p>' +
         '<p class="note">Bir kez klasör seçin, uygulama her gün oraya kendiliğinden yedek alsın. Öneri: telefonda “Belgeler” içinde “Elif Apartmanı Yedek” adında bir klasör oluşturup onu seçin.</p>' +
         '<button type="button" class="btn block" data-act="oto-klasor">Yedek klasörü seç</button>') +
+    (BR && BR.yedekListesi ? '<button type="button" class="btn ghost block" data-act="yedek-liste">Bu telefondaki yedekler</button>' : '') +
     '</section>';
 
   h += '<section class="card">' + baslik('bulut', 'Google Drive yedeği') + '' +
@@ -1229,6 +1248,7 @@ function vAyarlar() {
     '<dl class="kv"><dt>Sürüm</dt><dd>' + esc(surum) + '</dd><dt>Daire</dt><dd>' + DB.daireler.length + '</dd><dt>Ödeme kaydı</dt><dd>' + DB.odemeler.length + '</dd></dl>' +
     '<div class="actions"><button type="button" class="btn ghost" data-act="guncelleme-kontrol">Güncelleme kontrol et</button>' +
     '<button type="button" class="btn ghost" data-act="daire-yeni">Daire ekle</button></div>' +
+    (BR && BR.denemeKanali ? '<label class="check gelismis"><input type="checkbox" data-change="deneme-kanali"' + (BR.denemeKanali() ? ' checked' : '') + '> Deneme sürümlerini bu telefona getir</label>' : '') +
     (hataSayisi() ? '<button type="button" class="btn ghost block" data-act="hata-gonder">Hata kaydını gönder (' + hataSayisi() + ')</button>' : '') + '</section>';
   return h;
 }
@@ -2254,6 +2274,43 @@ function kurulumAc(k) {
   v.ayarlar.aidat = ad0;
   return v;
 }
+function yedekListesiSayfasi() {
+  sayfaAc({
+    baslik: function () { return 'Bu telefondaki yedekler'; },
+    ciz: function () {
+      var l = []; try { l = JSON.parse(BR.yedekListesi()); } catch (e) { l = []; }
+      if (!l.length) return bosDurum('fis', 'Henüz yedek yok. Uygulamadan çıkınca alınır.');
+      return '<p class="note">Son 14 günün yedekleri. “Aç” deyince önce içindekiler gösterilir, hiçbir şey hemen değişmez.</p><section class="card"><div class="list">' + l.map(function (y) {
+        var g = y.ad.slice(6, 16), z = new Date(y.zaman), ne = /-once-/.test(y.ad) ? 'Yedek yüklenmeden önceki hal' : /-son/.test(y.ad) ? 'Günün son hali' : 'Günün ilk hali';
+        return '<div class="row-wrap"><div class="row"><span class="row-main"><span class="row-title">' + esc(tarihAdi(g)) + '</span><span class="row-sub">' + ne + ' · ' + pad(z.getHours()) + ':' + pad(z.getMinutes()) + '</span></span></div>' +
+          '<button type="button" class="btn small ghost" data-act="yedek-ic" data-v="' + esc(y.ad) + '">Aç</button></div>';
+      }).join('') + '</div></section>';
+    }
+  });
+}
+/* Bildirim sağlığı: gelmeyen bildirimin nedeni tek sayfada */
+function saglikSayfasi() {
+  sayfaAc({
+    saglik: true,
+    baslik: function () { return 'Bildirimler çalışıyor mu?'; },
+    ciz: function () {
+      var s = {}; try { s = JSON.parse(BR.saglik()); } catch (e) { s = {}; }
+      function sat(iyi, ad, alt, dugme) {
+        return '<div class="row-wrap"><div class="row"><span class="od-ik od-' + (iyi ? 'yesil' : 'turuncu') + '">' + ikon(iyi ? 'onay' : 'uyari') + '</span><span class="row-main"><span class="row-title sar">' + ad + '</span><span class="row-sub">' + alt + '</span></span></div>' + (iyi || !dugme ? '' : dugme) + '</div>';
+      }
+      function an(z) { var t = new Date(z); return gunBasligi(fromDate(t)) + ' ' + pad(t.getHours()) + ':' + pad(t.getMinutes()); }
+      var ayar = '<button type="button" class="btn small ghost" data-act="bildirim-ayari">Aç</button>', pil = '<button type="button" class="btn small ghost" data-act="pil-ayari">Ayarla</button>';
+      var pilIyi = s.pilSerbest && !s.kisitli, gunluk = s.sonKontrol >= gunEkle(bugun(), -1), eski = s.sonSenk && Date.now() - s.sonSenk > 48 * 3600000;
+      return '<section class="card"><div class="list">' +
+        sat(s.izin && s.kanal !== false, 'Bildirim izni', s.izin && s.kanal !== false ? 'Açık' : 'Kapalı, hatırlatma gelmez', ayar) +
+        sat(pilIyi, 'Pil kısıtlaması', pilIyi ? 'Yok' : s.kisitli ? 'Telefon uygulamayı arka planda durduruyor' : 'Telefon bildirimi geciktirebilir. Listeden Elif Apartmanı’nı bulup “Kısıtlama yok” seçin.', pil) +
+        sat(gunluk, 'Günlük kontrol', s.sonKontrol ? 'Son çalışma: ' + esc(gunBasligi(s.sonKontrol)) : 'Henüz çalışmadı, ilk bildirim saatinde çalışır') +
+        (DB._oturum ? sat(!!s.sonSenk && !eski, 'Öbür telefonlardan gelen kayıtlar', s.sonSenk ? 'Son alma: ' + esc(an(s.sonSenk)) + (s.sonArka ? '. Uygulama kapalıyken: ' + esc(an(s.sonArka)) : '') : 'Henüz alınmadı') : '') +
+        '</div></section>' + (/xiaomi|redmi|poco|huawei|honor|oppo|vivo|realme/i.test(s.marka || '') ? '<p class="note">' + esc(s.marka) + ' telefonlarda ayrıca “Otomatik başlatma” izni gerekir: Ayarlar → Uygulamalar → Elif Apartmanı → Otomatik başlat.</p>' : '') +
+        '<button type="button" class="btn block" data-act="bildirim-dene">Deneme bildirimi gönder</button>';
+    }
+  });
+}
 function metinSayfasi() {
   sayfaAc({
     baslik: function () { return 'Metinden yükle'; },
@@ -2264,7 +2321,7 @@ function metinSayfasi() {
     }
   });
 }
-W.onShareStarted = function () { if (!S.paylasYedek) return; S.paylasYedek = false; DB.sonYedek = bugun(); kaydet(); if (S.tab === 'ayarlar' && !YIGIN.length) ciz(); };
+W.onShareStarted = W.onShareChosen = function () { if (!S.paylasYedek) return; S.paylasYedek = false; DB.sonYedek = bugun(); kaydet(); if (S.tab === 'ayarlar' && !YIGIN.length) ciz(); };
 /* Şu anda kayıtlı olup yüklenecek yedekte bulunmayanlar */
 function yedekKaybi(o) {
   var l = [['daireler', 'daire'], ['odemeler', 'ödeme'], ['konaklamalar', 'konaklama'], ['giderler', 'gider'], ['notlar', 'arıza']].map(function (t) {
@@ -2411,7 +2468,7 @@ W.onUpdateState = function (json) {
   } else if (r.durum === 'apk') {
     S.guncelleme = { tip: 'apk', url: r.apkUrl || APK_URL, notlar: r.notlar || '' };
   } else {
-    if (S.elleKontrol) toast(r.durum === 'hata' ? 'İnternete bağlanılamadı, sonra tekrar deneyin' : 'Uygulama güncel');
+    if (S.elleKontrol) toast(r.durum !== 'hata' ? 'Uygulama güncel' : r.hata === 'sinir' || /^HTTP/.test(r.hata || '') ? 'Güncelleme sunucusu şu an yanıt vermiyor, sonra tekrar deneyin' : 'İnternete bağlanılamadı, sonra tekrar deneyin');
   }
   S.elleKontrol = false;
   guncellemeBandi();
@@ -2577,6 +2634,11 @@ var EYLEM = {
   },
   'bildirim-izin': function () { if (BR && BR.requestNotifications) BR.requestNotifications(); },
   'yedek-al': yedekAl,
+  'yedek-liste': function () { yedekListesiSayfasi(); },
+  'yedek-ic': function (el) { var t = BR.yedekOku(el.dataset.v); if (t) W.onImport(t); else toast('Yedek okunamadı'); },
+  'bildirim-saglik': function () { saglikSayfasi(); },
+  'pil-ayari': function () { if (BR && BR.pilAyari) BR.pilAyari(); },
+  'bildirim-ayari': function () { if (BR && BR.openNotificationSettings) BR.openNotificationSettings(); },
   'yedek-ekle': function () { var y = YIGIN[YIGIN.length - 1]; if (y && y.yedek) yedekEkle(y.yedek); },
   'yedek-tam': function () { var y = YIGIN[YIGIN.length - 1]; if (y && y.yedek) yedekDegistir(y.yedek); },
   'yedek-parola': function () { parolaSayfasi(null); },
@@ -2681,6 +2743,7 @@ var EYLEM = {
   }
 };
 var DEGISIM = {
+  'deneme-kanali': function (el) { BR.setDenemeKanali(el.checked); toast(el.checked ? 'Deneme sürümleri bu telefona da gelecek' : 'Yalnız asıl sürümler gelecek'); guncellemeKontrol(false); },
   'g-tur': function (el) { S.gTur = el.value; ciz(); },
   'g-tur-sec': function (el) { S.gTur = el.dataset.v; ciz(); },
   'g-daire': function (el) { S.gDaire = el.value; S.gSay = 0; ciz(); },
@@ -2706,11 +2769,26 @@ W.onAppResume = function () {
   var simdi = Date.now();
   gunKontrol();
   if (!S.sonKontrol || simdi - S.sonKontrol > 20 * 60 * 1000) { S.sonKontrol = simdi; if (!S.guncelleme) guncellemeKontrol(false); }
-  if (!YIGIN.length) ciz();
+  if (!YIGIN.length) ciz(); else if (YIGIN[YIGIN.length - 1].saglik) sayfaCiz();
   hatirlatmalariGonder();
   if (typeof esitle === 'function') esitle('devam');
 };
 
+/* Açılışta telefon tarafının bildirdikleri: bozuk kayıt dosyası, bırakılan ekran sürümü */
+function acilisHaberi() {
+  if (!BR || !BR.kurtarilan) return;
+  var k = '', g = 0; try { k = BR.kurtarilan(); g = BR.geriDonulen(); } catch (e) { return; }
+  var gun = (/\d{4}-\d{2}-\d{2}/.exec(k) || [])[0];
+  if (k) {
+    kaydetYerel();
+    bilgiSayfasi('Kayıtlar kurtarıldı', 'Kayıt dosyası bozulmuştu. ' + (gun ? tarihAdi(gun) + ' tarihli yedek açıldı; o günden sonra girdikleriniz eksik olabilir.' : 'Birkaç dakika önceki hali açıldı.') +
+      (DB._oturum ? ' Ortak kayıt eşitlenince eksikler tamamlanır.' : ' Son girdiklerinizi kontrol edin.'));
+  } else if (g) bilgiSayfasi('Önceki sürüme dönüldü', 'Yeni ekran sürümü (' + g + ') bu telefonda açılmadı, bir önceki sürümle devam ediyorsunuz. Kayıtlarınız duruyor.');
+}
+function bilgiSayfasi(b, m) {
+  sayfaAc({ baslik: function () { return b; }, ciz: function () { return '<section class="card"><p style="margin:0">' + esc(m) + '</p></section><button type="button" class="btn block" data-act="sheet-geri">Tamam</button>'; } });
+}
+W.arkaEsitle = function () { if (typeof esitle === 'function') esitle('arka'); };
 function baslat() {
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]');
@@ -2747,7 +2825,14 @@ function baslat() {
   silinenleriTemizle();
   ciz();
   hatirlatmalariGonder();
+  /* Uygulama kapalıyken ekransız çalışır: yalnız eşitler, bildirim ve kutucuk bilgisini yeniler */
+  if (BR && BR.arkaPlan) {
+    esitle('arka').then(function () { return bekle(200); }).then(function () { hatirlatmalariGonder(); widgetGuncelle(); BR.arkaBitti(!!SENK.zaman && !SENK.hata); });
+    return;
+  }
+  if (BR && BR.acildi) BR.acildi();
   setTimeout(function () { guncellemeKontrol(false); }, 1500);
+  acilisHaberi();
   if (typeof esitle === 'function') esitle('acilis');
   setTimeout(function () { if (W.bildirimEylemiKontrol) W.bildirimEylemiKontrol(); }, 300);
 }
@@ -3019,7 +3104,7 @@ function silinenleriTemizle() {
   var sinir = gunEkle(bugun(), -30);
   DB.silinenler = DB.silinenler.filter(function (s) {
     if (s.silinme >= sinir) return true;
-    (s.kayit && s.kayit.fotolar || []).forEach(function (f) { try { if (BR && BR.fotoSil) BR.fotoSil(f.ad); } catch (e) { /* yoksay */ } });
+    (s.kayit && s.kayit.fotolar || []).forEach(function (f) { fotoYokEt(f.ad); });
     return false;
   });
 }
@@ -3600,7 +3685,7 @@ function kilitKartiHtml() {
   try { acik = BR.getLock(); var_ = BR.lockAvailable(); } catch (e) { /* yoksay */ }
   return '<section class="card">' + baslik('kilit', 'Uygulama kilidi') +
     '<label class="check kutu"><input type="checkbox" data-change="kilit"' + (acik ? ' checked' : '') + (var_ ? '' : ' disabled') + '> Açılışta parmak izi / PIN sor</label>' +
-    (var_ ? '<p class="note">Telefonun kendi kilidi kullanılır. 1 dakikadan uzun kapalı kalınca tekrar sorar.</p>'
+    (var_ ? '<p class="note">Telefonun kendi kilidi kullanılır. 1 dakikadan uzun ayrı kalınca tekrar sorar. Kilit açıkken bildirimde ve kutucukta ad ve tutar görünmez.</p>'
       : '<p class="note warn">Bunun için telefonda ekran kilidi (PIN, desen ya da parmak izi) açık olmalı.</p>') + '</section>';
 }
 DEGISIM['petek-yazi'] = function (el) {
@@ -3660,7 +3745,8 @@ var REHBER = [
     ['Bildirimler ne zaman gelir?', 'Kira ödeme günü (her ayın 15’i), ödenmezse 3 günde bir; alınmamış depozito 10 günde bir; kira artışından 30 ve 7 gün önce; her ayın 20’sinde ay özeti.', 'bildirimler'],
     ['Bildirim saatini nasıl değiştiririm?', 'Ayarlar → Bildirimler → “Bildirim saati”.', 'sekme:ayarlar'],
     ['Bildirimden ödeme işaretlenebilir mi?', 'Evet. Kira bildiriminin altındaki “Ödendi işaretle”ye dokunun; bildirimdeki daireler listelenir, ödeyenin ✓ işaretine basın.', ''],
-    ['Bildirim gelmiyor, ne yapmalıyım?', 'Ayarlar → Bildirimler → “Deneme bildirimi gönder”. Gelmezse telefon ayarlarında Elif Apartmanı için bildirim iznini ve pil tasarrufu kısıtlamasını kontrol edin.', 'sekme:ayarlar']
+    ['Bildirim gelmiyor, ne yapmalıyım?', 'Ayarlar → Bildirimler → “Bildirimler çalışıyor mu?”. İzin, pil kısıtlaması ve son çalışma zamanı orada yazar; sorunlu satırın yanındaki düğme doğru ayarı açar.', 'bildirim-saglik'],
+    ['Bildirimde neden ad ve tutar yazmıyor?', 'Uygulama kilidi açıksa bildirimde ve ana ekran kutucuğunda ad ve tutar gizlenir. Ayarlar → Uygulama kilidi ile kapatılabilir.', 'sekme:ayarlar']
   ] },
   { k: 'Kiracı çıkışı ve düzeltme', ik: 'cikis', l: [
     ['Kiracı çıkınca ne yapmalıyım?', 'Daire → “Kiracı çıktı”. Kalan kira, aidat, kömür ve depozito görünür. Ay ortasında çıktıysa “Gün hesabı”na dokunun. Yanlış kaydettiyseniz Eski kiracılar bölümündeki “Çıkışı geri al” kiracıyı geri getirir.', ''],
@@ -3679,6 +3765,7 @@ var REHBER = [
     ['Kimin neyi değiştirdiğini nerede görürüm?', 'Üstteki bulut işareti → “Değişiklik geçmişi”. Her satırda eski ve yeni değer, değiştiren kişi ve saat yazar; tek bir daire de seçilebilir.', 'senk-sayfa'],
     ['Yedeği yükleyince yeni kayıtlarım silinir mi?', '“Eksikleri ekle”yi seçerseniz silinmez, yalnız burada olmayanlar gelir. “Tamamen değiştir” seçilirse kayıtlar yedekteki haline döner; ne silineceği önceden yazar.'],
     ['Haftalık kopya nedir?', 'Ortak kullanım açıksa bütün kayıtlar haftada bir ayrıca saklanır, son 12 hafta durur. Bulut işareti → “Haftalık kopyalar”.', 'senk-sayfa'],
+    ['Eski bir güne nasıl dönerim?', 'Ayarlar → Otomatik yedek → “Bu telefondaki yedekler”. Son 14 günün yedekleri durur; “Aç” deyince önce içindekiler gösterilir.', 'sekme:ayarlar'],
     ['Yedeğe parola konabilir mi?', 'Evet. Ayarlar → Diğer → “Parolalı yedek al”. Parola unutulursa dosya açılamaz.', 'sekme:ayarlar']
   ] },
   { k: 'Görünüm ve telefon', ik: 'kalem', l: [
@@ -3961,7 +4048,7 @@ DEGISIM['foto-sec'] = function (el) {
 };
 function fotoKaydetFark(eski) {
   var yeni = (S.fotoTaslak || []).map(function (f) { return f.ad; });
-  (eski || []).forEach(function (f) { if (yeni.indexOf(f.ad) < 0) { try { if (BR && BR.fotoSil) BR.fotoSil(f.ad); } catch (e) { /* yoksay */ } } });
+  (eski || []).forEach(function (f) { if (yeni.indexOf(f.ad) < 0) fotoYokEt(f.ad); });
   return (S.fotoTaslak || []).slice();
 }
 function fotoGoster(liste, i, metin) {
@@ -3984,10 +4071,20 @@ function fotoGoster(liste, i, metin) {
   p.innerHTML = '<div class="fp-ust"><span>' + (i + 1) + ' / ' + liste.length + (f.t ? ' · ' + esc(tarihAdi(f.t)) : '') + '</span>' +
     '<button type="button" data-fp="kapat" aria-label="Kapat">×</button></div>' +
     '<div class="fp-resim"><img src="' + fotoUrl(f) + '" alt="Fotoğraf"></div>' +
-    (buyuk ? '' : '<p class="fp-not">Bu fotoğraf başka bir telefonda çekildi; burada küçük kopyası görünüyor.</p>') +
+    (buyuk ? '' : '<p class="fp-not" id="fp-not">' + (typeof fotoGetir === 'function' && senkAcik() ? 'Büyük hali getiriliyor…' : 'Bu fotoğraf başka bir telefonda çekildi; burada küçük kopyası görünüyor.') + '</p>') +
     '<div class="fp-alt"><button type="button" data-fp="onceki"' + (i ? '' : ' disabled') + '>‹</button>' +
     (buyuk ? '<button type="button" class="fp-paylas" data-fp="paylas">Paylaş</button>' : '<span></span>') +
     '<button type="button" data-fp="sonraki"' + (i < liste.length - 1 ? '' : ' disabled') + '>›</button></div>';
+  if (!buyuk && typeof fotoGetir === 'function' && senkAcik()) fotoGetir(f.ad).then(function (var_) {
+    if (!FOTO_GOSTER || !document.getElementById('foto-perde') || FOTO_GOSTER.l[FOTO_GOSTER.i] !== f) return;
+    if (var_) fotoGoster(liste, i, metin);
+    else { var n = document.getElementById('fp-not'); if (n) n.textContent = 'Büyük hali henüz gönderilmemiş; burada küçük kopyası görünüyor.'; }
+  });
+}
+/* Fotoğraf dosyası bu telefondan ve ortak kopyalardan silinir */
+function fotoYokEt(ad) {
+  try { if (BR && BR.fotoSil) BR.fotoSil(ad); } catch (e) { /* yoksay */ }
+  if (DB._oturum || DB._dustu) DB._fotoSil = (DB._fotoSil || []).concat([ad]).slice(-200);
 }
 var FOTO_GOSTER = null;
 

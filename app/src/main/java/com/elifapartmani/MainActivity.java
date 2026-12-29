@@ -16,6 +16,10 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -39,7 +43,6 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT = 11;
     private static final int REQ_IMPORT = 12;
     private static final int REQ_NOTIF = 13;
-    private static final int REQ_CALL = 14;
     private static final int REQ_TREE = 15;
     private static final int REQ_LOCK = 16;
     private static final int REQ_FOTO = 17;
@@ -49,8 +52,15 @@ public class MainActivity extends Activity {
     private String bekleyenEylem;
     private boolean kilitAcik = false, kilitSoruluyor = false, disariGitti = false;
     private long arkaPlanZamani = 0;
-    private String pendingCall;
+    private long disariZamani = 0;
+    private boolean sayfaHazir = false;
+    private final Handler el = new Handler(Looper.getMainLooper());
+    /** Açık uygulama (ana iş parçacığında okunur): arka plan işi ikinci bir sayfa açmasın diye. */
+    private static MainActivity acikOlan;
 
+    static boolean sayfaAcik() { return acikOlan != null; }
+
+    static void sayfadaCalistir(String kod) { if (acikOlan != null) acikOlan.callJs(kod); }
 
     private WebView web;
     private String pendingExport;
@@ -60,8 +70,13 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(0xFF1D5B8F);
 
+        // Arka planda eşitleyen sayfa varsa kapanır: kayıt dosyasına tek yerden yazılır
+        ArkaPlan.durdur();
+        acikOlan = this;
+        Log.i("Elif", "ekran oluşturuldu");
         web = new WebView(this);
         setContentView(web);
+        gizlilikUygula();
         if (kilitGerekli()) web.setVisibility(View.INVISIBLE);
 
         WebSettings s = web.getSettings();
@@ -78,6 +93,13 @@ public class MainActivity extends Activity {
                 String scheme = u.getScheme();
                 if ("file".equals(scheme)) return false;
                 openExternal(u);
+                return true;
+            }
+
+            /** Telefon belleği bitince sayfa kapanırsa uygulama çökmez, ekran yeniden kurulur. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view == web) recreate();
                 return true;
             }
         });
@@ -108,12 +130,14 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        web.loadUrl(Updater.startUrl(this));
+        sayfayiYukle();
         eylemAl(getIntent());
 
         Reminders.ensureChannel(this);
         Reminders.scheduleDaily(this);
+        ArkaPlan.kur(this);
         new Thread(() -> {
+            temizleKamera();
             Reminders.runIfDue(getApplicationContext());
             AutoBackup.run(getApplicationContext(), false);
         }).start();
@@ -122,6 +146,37 @@ public class MainActivity extends Activity {
                 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF);
         }
+    }
+
+    /** Sayfayı açar; yeni indirilen ekran sürümü 25 saniyede "açıldım" demezse öncekine dönülür. */
+    private void sayfayiYukle() {
+        sayfaHazir = false;
+        el.removeCallbacksAndMessages(null);
+        Updater.acilisBasla(this);
+        web.loadUrl(Updater.startUrl(this));
+        if (Updater.onayBekliyor(this)) el.postDelayed(() -> {
+            if (sayfaHazir || web == null || !Updater.onayBekliyor(this)) return;
+            Updater.geriAl(this);
+            web.loadUrl(Updater.startUrl(this));
+        }, 25000);
+    }
+
+    @Override
+    protected void onDestroy() {
+        el.removeCallbacksAndMessages(null);
+        if (acikOlan == this) acikOlan = null;
+        WebView w = web;
+        web = null;
+        if (w != null) {
+            setContentView(new View(this));
+            w.destroy();
+        }
+        super.onDestroy();
+    }
+
+    /** Kilit açıkken son uygulamalar ekranında içerik görünmez. */
+    private void gizlilikUygula() {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!ayar().getBoolean("kilit", false));
     }
 
     @Override
@@ -172,7 +227,8 @@ public class MainActivity extends Activity {
 
     @Override
     public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
-        if (requestCode != REQ_LOCK) disariGitti = true;
+        // Yalnız dosya, kamera ve klasör seçimi; WhatsApp, arama ve paylaşma kilit süresinden sayılır
+        if (requestCode >= 0 && requestCode != REQ_LOCK) { disariGitti = true; disariZamani = System.currentTimeMillis(); }
         super.startActivityForResult(intent, requestCode, options);
     }
 
@@ -185,7 +241,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (disariGitti) { disariGitti = false; arkaPlanZamani = 0; }
+        if (disariGitti) { disariGitti = false; arkaPlanZamani = System.currentTimeMillis() - disariZamani > 600000 ? disariZamani : 0; }
         kilitKontrol();
         if (web != null) web.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
     }
@@ -209,26 +265,6 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_NOTIF) callJs("window.onAppResume && window.onAppResume()");
-        if (requestCode == REQ_CALL && pendingCall != null) {
-            String n = pendingCall;
-            pendingCall = null;
-            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            startCall(n, ok);
-        }
-    }
-
-    /** İzin varsa doğrudan arar, yoksa numarayı tuşlanmış halde telefon uygulamasını açar. */
-    private void startCall(String phone, boolean direct) {
-        String n = phone.replaceAll("[^0-9+]", "");
-        try {
-            Intent i = new Intent(direct ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse("tel:" + n));
-            startActivity(i);
-        } catch (Exception e) {
-            try {
-                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + n)));
-            } catch (Exception ignored) {
-            }
-        }
     }
 
     private void openExternal(Uri u) {
@@ -269,6 +305,7 @@ public class MainActivity extends Activity {
         }
         if (requestCode == REQ_LOCK) {
             kilitSoruluyor = false;
+            Log.i("Elif", "kilit sonucu " + resultCode);
             if (resultCode == RESULT_OK) { kilitAcik = true; arkaPlanZamani = 0; web.setVisibility(View.VISIBLE); }
             else finish();
             return;
@@ -317,43 +354,12 @@ public class MainActivity extends Activity {
     }
 
     /** Sayfadaki JavaScript'in çağırdığı köprü. */
-    class Bridge {
+    class Bridge extends Kopru {
 
-        @JavascriptInterface
-        public String load() {
-            return Storage.read(MainActivity.this, "data.json");
-        }
+        Bridge() { super(getApplicationContext()); }
 
-        @JavascriptInterface
-        public void save(String json) {
-            Storage.writeWithBackup(MainActivity.this, "data.json", json);
-        }
-
-        @JavascriptInterface
-        public void setReminders(String json) {
-            Storage.write(MainActivity.this, "reminders.json", json);
-            Reminders.scheduleDaily(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public int versionCode() {
-            try {
-                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return p.versionCode;
-            } catch (Exception e) {
-                return 0;
-            }
-        }
-
-        @JavascriptInterface
-        public String versionName() {
-            try {
-                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return p.versionName;
-            } catch (Exception e) {
-                return "";
-            }
-        }
+        @Override
+        void js(String kod) { callJs(kod); }
 
         @JavascriptInterface
         public void checkUpdate() {
@@ -380,66 +386,19 @@ public class MainActivity extends Activity {
                     i.putExtra(Intent.EXTRA_STREAM, PaylasProvider.uriFor(fileName));
                     i.putExtra(Intent.EXTRA_SUBJECT, fileName);
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(i, "Yedeği gönder / kaydet"));
-                    callJs("window.onShareStarted && window.onShareStarted()");
+                    Intent sonuc = new Intent(MainActivity.this, InstallReceiver.class).setAction(InstallReceiver.PAYLASILDI);
+                    android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(MainActivity.this, 8, sonuc,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+                    startActivity(Intent.createChooser(i, "Yedeği gönder / kaydet", pi.getIntentSender()));
                 } catch (Exception e) {
                     callJs("window.onExportDone && window.onExportDone(false)");
                 }
             });
         }
 
-        /** Eşitleme için genel HTTP isteği (sayfa yerine telefon yapar, CORS sorunu olmaz). */
-        @JavascriptInterface
-        public void http(String id, String method, String url, String body, String headersJson) {
-            new Thread(() -> {
-                int code = 0;
-                String resp = "";
-                HttpURLConnection c = null;
-                try {
-                    c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(30000);
-                    c.setRequestMethod(method);
-                    JSONObject h = new JSONObject(headersJson == null || headersJson.isEmpty() ? "{}" : headersJson);
-                    java.util.Iterator<String> it = h.keys();
-                    while (it.hasNext()) {
-                        String k = it.next();
-                        c.setRequestProperty(k, h.getString(k));
-                    }
-                    if (body != null && !body.isEmpty()) {
-                        c.setDoOutput(true);
-                        try (OutputStream os = c.getOutputStream()) {
-                            os.write(body.getBytes(StandardCharsets.UTF_8));
-                        }
-                    }
-                    code = c.getResponseCode();
-                    InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-                    if (is != null) try (InputStream in = is) {
-                        resp = readAll(in);
-                    }
-                } catch (Exception e) {
-                    code = 0;
-                    resp = String.valueOf(e.getMessage());
-                } finally {
-                    if (c != null) c.disconnect();
-                }
-                callJs("window.onHttp && window.onHttp(" + JSONObject.quote(id) + "," + code + "," + JSONObject.quote(resp) + ")");
-            }).start();
-        }
-
-        @JavascriptInterface
-        public int nativeApi() {
-            return BuildConfig.NATIVE_API;
-        }
-
-        @JavascriptInterface
-        public int webVersion() {
-            return Updater.currentWeb(MainActivity.this);
-        }
-
         @JavascriptInterface
         public void reloadApp() {
-            runOnUiThread(() -> web.loadUrl(Updater.startUrl(MainActivity.this)));
+            runOnUiThread(() -> { if (web != null) sayfayiYukle(); });
         }
 
         @JavascriptInterface
@@ -482,24 +441,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openUrl(String url) {
             openExternal(Uri.parse(url));
-        }
-
-        @JavascriptInterface
-        public void call(String phone) {
-            runOnUiThread(() -> {
-                if (checkSelfPermission("android.permission.CALL_PHONE") == PackageManager.PERMISSION_GRANTED) {
-                    startCall(phone, true);
-                } else {
-                    pendingCall = phone;
-                    requestPermissions(new String[]{"android.permission.CALL_PHONE"}, REQ_CALL);
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public String notificationLog() {
-            String s = Storage.read(MainActivity.this, "bildirim_log.json");
-            return s.isEmpty() ? "[]" : s;
         }
 
         @JavascriptInterface
@@ -612,39 +553,6 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Fotoğraflar telefonun uygulama klasöründe saklanır (files/foto) */
-        @JavascriptInterface
-        public boolean fotoKaydet(String ad, String base64) {
-            if (ad == null || ad.contains("/") || ad.contains("..")) return false;
-            try {
-                java.io.File dir = new java.io.File(getFilesDir(), "foto");
-                dir.mkdirs();
-                byte[] b = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
-                try (OutputStream os = new java.io.FileOutputStream(new java.io.File(dir, ad))) { os.write(b); }
-                temizleKamera();
-                return true;
-            } catch (Exception e) {
-                return false;
-            }
-        }
-
-        @JavascriptInterface
-        public String fotoKlasor() {
-            return "file://" + new java.io.File(getFilesDir(), "foto").getAbsolutePath() + "/";
-        }
-
-        @JavascriptInterface
-        public boolean fotoVar(String ad) {
-            if (ad == null || ad.contains("/")) return false;
-            return new java.io.File(new java.io.File(getFilesDir(), "foto"), ad).exists();
-        }
-
-        @JavascriptInterface
-        public void fotoSil(String ad) {
-            if (ad == null || ad.contains("/") || ad.contains("..")) return;
-            new java.io.File(new java.io.File(getFilesDir(), "foto"), ad).delete();
-        }
-
         /** Fotoğrafları (ve açıklama metnini) WhatsApp vb. ile paylaşır */
         @JavascriptInterface
         public void fotoPaylas(String adlarJson, String metin) {
@@ -692,24 +600,69 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void setWidget(String json) {
-            ayar().edit().putString("widget", json).apply();
-            ElifWidget.guncelle(MainActivity.this);
-        }
-
-        @JavascriptInterface
         public boolean lockAvailable() {
             KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
             return km != null && km.isDeviceSecure();
         }
 
         @JavascriptInterface
-        public boolean getLock() { return ayar().getBoolean("kilit", false); }
-
-        @JavascriptInterface
         public void setLock(boolean acik) {
             ayar().edit().putBoolean("kilit", acik).apply();
             if (acik) kilitAcik = true;
+            ElifWidget.guncelle(MainActivity.this);
+            runOnUiThread(MainActivity.this::gizlilikUygula);
+        }
+
+        /** Sayfa sorunsuz açıldı: bu ekran sürümü bundan sonra güvenilir sayılır. */
+        @JavascriptInterface
+        public void acildi() {
+            runOnUiThread(() -> sayfaHazir = true);
+            Updater.acildi(MainActivity.this);
+        }
+
+        /** Açılmadığı için bırakılan ekran sürümü (bir kez okunur), yoksa 0. */
+        @JavascriptInterface
+        public int geriDonulen() {
+            int v = Updater.sp(MainActivity.this).getInt("geri_donulen", 0);
+            if (v != 0) Updater.sp(MainActivity.this).edit().remove("geri_donulen").apply();
+            return v;
+        }
+
+        @JavascriptInterface
+        public boolean denemeKanali() { return Updater.denemeKanali(MainActivity.this); }
+
+        @JavascriptInterface
+        public void setDenemeKanali(boolean acik) {
+            Updater.sp(MainActivity.this).edit().putBoolean("deneme_kanali", acik).apply();
+        }
+
+        @JavascriptInterface
+        public String yedekListesi() { return AutoBackup.liste(MainActivity.this); }
+
+        @JavascriptInterface
+        public String yedekOku(String ad) { return AutoBackup.oku(MainActivity.this, ad); }
+
+        @JavascriptInterface
+        public boolean yedekNokta() { return AutoBackup.nokta(MainActivity.this); }
+
+        @JavascriptInterface
+        public void hepsiniSil() { Storage.hepsiniSil(MainActivity.this); }
+
+        @JavascriptInterface
+        public String saglik() { return Reminders.saglik(MainActivity.this); }
+
+        @JavascriptInterface
+        public void pilAyari() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS"));
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
         }
 
         @JavascriptInterface

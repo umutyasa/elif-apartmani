@@ -121,6 +121,7 @@ function sifreSifirla(email) {
 function cikisYap() {
   DB._oturum = null; delete DB._dustu;
   SENK.nesil++; SENK.hata = ''; SENK.hataTur = ''; SENK.bekleyen = 0;
+  try { if (BR.senkZamani) BR.senkZamani(false); } catch (e) { /* yoksay */ }
   kaydetYerel();
 }
 function oturumDustu() {
@@ -712,7 +713,7 @@ function yenidenKimlik(liste, silinen) {
 }
 /* Yedek dosyası yüklenince app.js çağırır */
 function yedektenSonra(eski) {
-  ['_oturum', '_dustu', '_cihaz', '_tel', '_sonKayit'].forEach(function (k) { if (eski[k] !== undefined) DB[k] = eski[k]; });
+  ['_oturum', '_dustu', '_cihaz', '_tel', '_sonKayit', '_hafta', '_fotoGitti', '_fotoSil'].forEach(function (k) { if (eski[k] !== undefined) DB[k] = eski[k]; });
   DB.konSilinen = kimlikBirlesim(DB.konSilinen, eski.konSilinen); DB.giderSilinen = kimlikBirlesim(DB.giderSilinen, eski.giderSilinen);
   yenidenKimlik(DB.konaklamalar, DB.konSilinen); yenidenKimlik(DB.giderler, DB.giderSilinen);
   SENK.nesil++;
@@ -733,6 +734,7 @@ function kilitle(f) {
   function birak(e) {
     senkKaydet();
     if (SENK.degisti) { SENK.degisti = false; hatirlatmalariGonder(); if (typeof senkBittiDenetle === 'function') senkBittiDenetle(); senkCiz(); }
+    if (!e && oturum()) try { if (BR.senkZamani) BR.senkZamani(true); } catch (x) { /* yoksay */ }
     if (!e) { SENK.zaman = new Date(); SENK.hata = ''; SENK.hataTur = ''; }
     else if (e.tur !== 'iptal') { SENK.hata = e.message || 'Eşitlenemedi'; SENK.hataTur = e.tur || ''; if (!e.tur && typeof console !== 'undefined') console.error(e); }
     if (oturum() || DB._dustu) bekleyenSay();
@@ -843,10 +845,50 @@ function haftalikKopya() {
   return yanYaz(l).then(function () { bitti(); return yanYaz([0, 1, 2, 3, 4, 5, 6, 7, 8].map(function (k) { return { kol: 'yedek', id: eski + '-' + k, sil: true }; })); },
     function (e) { if (e.tur === 'cakisma') bitti(); else throw e; });
 }
+/* ---------- Fotoğrafların orta boy kopyası: “fotolar” bölümünde ayrı belge; yalnız bakılınca iner ---------- */
+var FOTO_ORTA = 1000;
+function fotoAdlari() {
+  var l = [];
+  DB.daireler.forEach(function (d) { (d.teslimler || []).forEach(function (t) { (t.fotolar || []).forEach(function (f) { l.push(f.ad); }); }); });
+  DB.notlar.forEach(function (n) { (n.fotolar || []).forEach(function (f) { l.push(f.ad); }); });
+  return l;
+}
+function fotoEsitle() {
+  if (!(BR && BR.fotoOku)) return Promise.resolve();
+  var git = DB._fotoGitti || {}, sil = (DB._fotoSil || []).slice(0, 50), n = SENK.nesil;
+  var is = sil.length ? yanYaz(sil.map(function (ad) { return { kol: 'fotolar', id: ad, sil: true }; })).then(function () { DB._fotoSil = (DB._fotoSil || []).slice(sil.length); if (!DB._fotoSil.length) delete DB._fotoSil; kaydetYerel(); }) : Promise.resolve();
+  var bek = fotoAdlari().filter(function (ad) { return !git[ad] && BR.fotoVar(ad); });
+  SENK.foto = { bekleyen: bek.length };
+  /* Her eşitlemede en çok üç fotoğraf gider; kalanlar sonrakine */
+  return bek.slice(0, 3).reduce(function (p, ad) { return p.then(function () { nesilDenetle(n); return fotoGonder(ad); }); }, is);
+}
+function fotoGonder(ad) {
+  function gitti() { DB._fotoGitti = DB._fotoGitti || {}; DB._fotoGitti[ad] = 1; SENK.foto.bekleyen--; kaydetYerel(); }
+  return new Promise(function (coz) {
+    var h = BR.fotoOku(ad); if (!h) { coz(''); return; }
+    var img = new Image();
+    img.onload = function () { try { var t = resimKucult(img, FOTO_ORTA, 0.7); if (t.length > 700000) t = resimKucult(img, 800, 0.5); coz(t); } catch (e) { coz(''); } };
+    img.onerror = function () { coz(''); };
+    img.src = 'data:image/jpeg;base64,' + h;
+  }).then(function (t) {
+    if (!t || t.length > 900000) { gitti(); return; }
+    return yanYaz([{ kol: 'fotolar', id: ad, json: t }]).then(gitti);
+  });
+}
+/* Başka telefonda çekilen fotoğrafın büyük hali; bir kez iner, sonra bu telefonda durur */
+function fotoGetir(ad) {
+  return fsIstek(FS_URL + ':batchGet', { documents: [belgeAdi('fotolar', ad)] }).then(function (r) {
+    var x = (Array.isArray(r) ? r : []).filter(function (y) { return y.found; })[0], t = x && belgeOku(x.found).json;
+    if (!t || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(t)) return false;
+    FOTO_BELLEK[ad] = t;
+    try { if (BR.fotoKaydet(ad, t.split(',')[1])) { DB._fotoGitti = DB._fotoGitti || {}; DB._fotoGitti[ad] = 1; delete FOTO_BELLEK[ad]; kaydetYerel(); } } catch (e) { /* bellekten gösterilir */ }
+    return fotoBuyukVar({ ad: ad });
+  }, function () { return false; });
+}
 function arkaIsler() {
   if (!senkAcik() || SENK.hata || DB._ilk || DB._tam) return Promise.resolve();
   var n = SENK.nesil;
-  return gunlukGonder().then(function () { nesilDenetle(n); return haftalikKopya(); }).then(null, function () { /* sonra denenir */ });
+  return gunlukGonder().then(function () { nesilDenetle(n); return haftalikKopya(); }).then(function () { nesilDenetle(n); return fotoEsitle(); }).then(null, function () { /* sonra denenir */ });
 }
 /* En yeniden eskiye; “once” verilirse ondan öncekiler. Haftalık kopyada içerik değil yalnız künye okunur. */
 function sondanAl(kol, kac, once, alanlar) {

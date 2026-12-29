@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 ve öncesi -->
+<full-backup-content>
+    <exclude domain="file" path="oturum.json" />
+    <exclude domain="file" path="bozuk.json" />
+    <exclude domain="file" path="web" />
+    <exclude domain="file" path="web_onceki" />
+    <exclude domain="file" path="web_yeni" />
+    <exclude domain="sharedpref" path="guncelleme.xml" />
+    <exclude domain="root" path="app_webview" />
+</full-backup-content>

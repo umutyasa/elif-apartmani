@@ -35,6 +35,15 @@ public class ElifWidget extends AppWidgetProvider {
         return vars;
     }
 
+    /** Uygulama kilidi açıkken tutarlar ana ekranda görünmez. */
+    private static void gizle(JSONObject o) {
+        try {
+            for (String k : new String[]{"kalan", "komur"}) if (o.has(k)) o.put(k, "•••");
+            for (String k : new String[]{"buyuk", "bar", "depozito", "ariza", "artis"}) if (o.has(k)) o.put(k, o.optString(k).replaceAll("[0-9][0-9.,]*\\s?₺", "•••"));
+        } catch (Exception ignored) {
+        }
+    }
+
     static RemoteViews gorunum(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         JSONObject o = new JSONObject();
@@ -43,6 +52,7 @@ public class ElifWidget extends AppWidgetProvider {
             if (!s.isEmpty()) o = new JSONObject(s);
         } catch (Exception ignored) {
         }
+        if (Reminders.gizli(c)) gizle(o);
         v.setTextViewText(R.id.w_ay, o.optString("ay", ""));
         v.setTextViewText(R.id.w_saat, o.optString("saat", ""));
         v.setTextViewText(R.id.w_buyuk, o.optString("buyuk", "Uygulamayı açın"));

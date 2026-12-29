@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Sayfa hiçbir adrese bağlanmaz (eşitlemeyi telefon tarafı yapar) ve dışarıdan kod çalıştırmaz -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data: blob:; font-src file: data:; form-action 'none'; base-uri 'none'">
 <title>Elif Apartmanı</title>
 <link rel="stylesheet" href="app.css">
 </head>

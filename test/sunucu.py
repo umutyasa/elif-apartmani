@@ -116,7 +116,14 @@ def saniye(z):
 SAAT = """(()=>{const G=Date,fark=new G(%s).getTime()-%d;class D extends G{constructor(...a){if(a.length)super(...a);else super(G.now()+fark)}static now(){return G.now()+fark}}window.Date=D})();"""
 KOPRU = """
 window.Android={
- load:()=>localStorage.getItem('__data')||'', save:(s)=>{localStorage.setItem('__data',s)},
+ load:()=>{var s=localStorage.getItem('__data')||'',o=localStorage.getItem('__oturum')||'';return o&&s[0]==='{'&&!s.includes('"_oturum":')?'{"_oturum":'+o+(s.length>2?',':'')+s.slice(1):s},
+ save:(s)=>{if(window.__yerYok)return false;localStorage.setItem('__data',s);return true},
+ oturumOku:()=>localStorage.getItem('__oturum')||'', oturumYaz:(s)=>{if(s)localStorage.setItem('__oturum',s);else localStorage.removeItem('__oturum');return true},
+ kurtarilan:()=>window.__kurtar||'', geriDonulen:()=>0, acildi:()=>{window.__acildi=1}, senkZamani:(a)=>{window.__senkZ=a}, denemeKanali:()=>false, setDenemeKanali:()=>{},
+ yedekListesi:()=>JSON.stringify([{ad:'yedek-2026-12-20.json',boy:900,zaman:Date.now()},{ad:'yedek-2026-12-19-son.json',boy:900,zaman:Date.now()-86400000},{ad:'yedek-2026-12-18-once-101500.json',boy:900,zaman:Date.now()-2*86400000}]),
+ yedekOku:()=>localStorage.getItem('__data'), yedekNokta:()=>{window.__nokta=1;return true}, hepsiniSil:()=>{window.__silindi=1}, pilAyari:()=>{},
+ saglik:()=>JSON.stringify({izin:true,kanal:true,pilSerbest:false,kisitli:false,sonKontrol:'2026-12-20',sonArka:Date.now()-3600000,sonSenk:Date.now()-60000,marka:'Xiaomi'}),
+ fotoKaydet:(a,b)=>{(window.__foto=window.__foto||{})[a]=b;return true}, fotoOku:(a)=>(window.__foto||{})[a]||'', fotoVar:(a)=>!!(window.__foto||{})[a], fotoKlasor:()=>'file:///yok/', fotoSil:(a)=>{delete (window.__foto||{})[a]},
  setReminders:(j)=>{window.__hat=j}, notificationLog:()=>'[]', setWidget:(j)=>{window.__kutucuk=j},
  openUrl:(u)=>{window.__url=u}, versionName:()=>'1.0.0', webVersion:()=>window.__surum||70, backupInfo:()=>'{}', notificationsAllowed:()=>true,
  checkUpdate:()=>{}, copy:()=>{}, shareFile:(c,a,m)=>{window.__dosya={c,a,m}}, exportData:(c,a,m)=>{window.__dosya={c,a,m}},
@@ -140,7 +147,7 @@ class Telefon:
         s.ctx = await tarayici.new_context(reduced_motion='reduce', viewport=dict(width=w, height=h), locale='tr-TR', timezone_id='Europe/Istanbul', has_touch=True)
         s.pg = await s.ctx.new_page()
         s.pg.on('pageerror', lambda e: s.hatalar.append(str(e)))
-        s.pg.on('console', lambda m: s.hatalar.append(m.text[:300]) if m.text.startswith('ELIF-HATA') else None)
+        s.pg.on('console', lambda m: s.hatalar.append(m.text[:300]) if m.text.startswith('ELIF-HATA') or 'Content Security Policy' in m.text else None)
         await s.pg.expose_binding('pyHttp', s._http)
         on = (SAAT % (json.dumps(tarih), int((bas or time.time()) * 1000))) + KOPRU
         for k, v in (ayar or {}).items():
@@ -178,6 +185,13 @@ class Telefon:
     async def js(s, kod):
         """Son değeri işlev olan kod kendiliğinden çağrılmasın diye sonuç işlevse yok sayılır."""
         return await s.pg.evaluate("k=>{var r=(0,eval)(k);return typeof r==='function'?null:r}", kod)
+
+    async def kadar(s, kosul, sure=15):
+        """Koşul doğru olana kadar bekler (sayfanın güvenlik kuralı tarayıcının kendi bekleme yöntemini engeller)."""
+        son = time.time() + sure
+        while not await s.js('!!(%s)' % kosul):
+            assert time.time() < son, 'beklenen olmadı: ' + kosul
+            await asyncio.sleep(.02)
 
     async def bekle(s, ms):
         await s.pg.wait_for_timeout(ms)
