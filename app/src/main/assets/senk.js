@@ -581,6 +581,7 @@ function parcaGonder(parca, sonuc) {
   return fsIstek(FS_URL + ':commit', { writes: parca.map(yazmaBelgesi) }).then(function (r) {
     nesilDenetle(n);
     var s = r.writeResults || [];
+    gunlukEkle(parca);
     parca.forEach(function (x, i) {
       if (x.json === null) delete yansiKol(x.kol)[x.id]; else yansiKol(x.kol)[x.id] = x.json;
       if ((s[i] || {}).updateTime) utKol(x.kol)[x.id] = s[i].updateTime; else delete utKol(x.kol)[x.id];
@@ -751,7 +752,7 @@ function esitle() {
     if (DB._tam) return tamAktar();
     if (DB._ilk || !tabanVar()) { DB._ilk = DB._ilk || 'al'; return ilkEsitleme(); }
     return tur();
-  }).then(telefonBildir).catch(function () { /* durum göstergede yazar */ });
+  }).then(telefonBildir).then(arkaIsler).catch(function () { /* durum göstergede yazar */ });
 }
 function gonderZamanla() {
   if (!senkAcik() && !DB._dustu) return;
@@ -773,6 +774,148 @@ function senkCiz() {
   if (SENK.arada && SENK.arada.ust === 'ana') SENK.arada = null;
 }
 if (typeof document !== 'undefined') document.addEventListener('focusout', function () { if (SENK.cizBekliyor) setTimeout(senkCiz, 250); });
+
+/* ---------- Değişiklik geçmişi: kim, ne zaman, neyi neye çevirdi ---------- */
+/* Gönderilen her kayıt tabanla karşılaştırılır, fark “gecmis” bölümüne ayrıca yazılır. Telefonlara inmez, sayfası açılınca okunur.
+   Asıl kaydı bekletmez: yazılamazsa DB._gunluk’ta durur, sonra denenir. */
+var FARK_GEC = { id: 1, kim: 1, deg: 1, sonHatirlatma: 1, bildirimDuzeni: 1, olusturma: 1, ortalama: 1 };
+function kisaDeger(v) { return v === undefined || v === null || v === '' ? '' : typeof v === 'object' ? '…' : String(v).slice(0, 80); }
+function alanFarki(a, y) {
+  var l = [], g = {};
+  Object.keys(a).concat(Object.keys(y)).forEach(function (k) {
+    if (g[k] || FARK_GEC[k] || k.charAt(0) === '_') return; g[k] = 1;
+    var e = kisaDeger(a[k]), n = kisaDeger(y[k]);
+    if (!ayniMi(a[k], y[k]) && (e !== n || e === '…')) l.push([k, e, n]);
+  });
+  return l;
+}
+function kayitFarki(kol, id, a, y) {
+  if (kol === 'silinenler') return [];
+  if (kol === 'genel') {
+    if (!a || !y) return [];
+    var l = [], af = alanFarki(a.ayarlar || {}, y.ayarlar || {});
+    if (af.length) l.push({ ad: 'Ayarlar', l: af });
+    if (!ayniMi(a.komur, y.komur)) l.push({ ad: 'Kömür fiyatı ya da kilosu', l: [] });
+    ['konaklamalar', 'giderler'].forEach(function (t) {
+      var A = {}, Y = {}; (a[t] || []).forEach(function (x) { A[x.id] = x; }); (y[t] || []).forEach(function (x) { Y[x.id] = x; });
+      Object.keys(Object.assign({}, A, Y)).forEach(function (k) { if (!ayniMi(A[k], Y[k])) l = l.concat(kayitFarki(t, k, A[k], Y[k])); });
+    });
+    return l;
+  }
+  var x = y || a; if (!x) return [];
+  var s = { ad: kayitAdi(kol, id, x), d: kol === 'daireler' ? id : x.daireId || '' };
+  if (!a) s.is = 'eklendi'; else if (!y) s.is = 'silindi';
+  else { s.l = alanFarki(a, y); if (!s.l.length) return []; }
+  return [s];
+}
+function gunlukEkle(parca) {
+  try {
+    var l = [];
+    if (DB._tam || DB._ilk || parca.length > 40) l = [{ ad: parca.length + ' kayıt birlikte', is: 'gönderildi' }];
+    else parca.forEach(function (x) { l = l.concat(kayitFarki(x.kol, x.id, jsonMu(yansiKol(x.kol)[x.id] || 'null'), jsonMu(x.json || 'null'))); });
+    if (l.length) DB._gunluk = (DB._gunluk || []).concat([{ id: yeniId(), l: l.slice(0, 40), n: l.length }]).slice(-60);
+  } catch (e) { hataYaz(e, 'geçmiş'); }
+}
+function yanYaz(belgeler) {
+  return fsIstek(FS_URL + ':commit', { writes: belgeler.map(function (x) {
+    if (x.sil) return { delete: belgeAdi(x.kol, x.id) };
+    var b = yazmaBelgesi(x); if (x.yeni) b.currentDocument = { exists: false }; else delete b.currentDocument;
+    return b;
+  }) });
+}
+function gunlukGonder() {
+  var l = (DB._gunluk || []).slice(0, 50); if (!l.length) return Promise.resolve();
+  return yanYaz(l.map(function (x) { return { kol: 'gecmis', id: x.id, json: JSON.stringify({ l: x.l, n: x.n }) }; })).then(function () {
+    var g = {}; l.forEach(function (x) { g[x.id] = 1; });
+    DB._gunluk = (DB._gunluk || []).filter(function (x) { return !g[x.id]; }); if (!DB._gunluk.length) delete DB._gunluk;
+    kaydetYerel();
+  });
+}
+/* ---------- Haftalık kopya: bütün kayıtlar haftada bir ayrı saklanır, son 12 hafta durur ---------- */
+var KOPYA_PARCA = 330000;
+function haftaNo(gun) { var d = toDate(gun); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); return fromDate(d); }
+function haftalikKopya() {
+  var h = haftaNo(bugun()); if (DB._hafta === h || !DB.odemeler.length || DB._gunluk) return Promise.resolve();
+  var t = JSON.stringify(temizVeri()).replace(/[\ud800-\udfff]/g, function (c) { return '\\u' + c.charCodeAt(0).toString(16); }), n = Math.ceil(t.length / KOPYA_PARCA), l = [], eski = gunEkle(h, -84), i;
+  if (n > 9) return Promise.resolve();
+  for (i = 0; i < n; i++) l.push({ kol: 'yedek', id: h + '-' + i, json: t.slice(i * KOPYA_PARCA, (i + 1) * KOPYA_PARCA), yeni: true });
+  function bitti() { DB._hafta = h; kaydetYerel(); }
+  return yanYaz(l).then(function () { bitti(); return yanYaz([0, 1, 2, 3, 4, 5, 6, 7, 8].map(function (k) { return { kol: 'yedek', id: eski + '-' + k, sil: true }; })); },
+    function (e) { if (e.tur === 'cakisma') bitti(); else throw e; });
+}
+function arkaIsler() {
+  if (!senkAcik() || SENK.hata || DB._ilk || DB._tam) return Promise.resolve();
+  var n = SENK.nesil;
+  return gunlukGonder().then(function () { nesilDenetle(n); return haftalikKopya(); }).then(null, function () { /* sonra denenir */ });
+}
+/* En yeniden eskiye; “once” verilirse ondan öncekiler. Haftalık kopyada içerik değil yalnız künye okunur. */
+function sondanAl(kol, kac, once, alanlar) {
+  var q = { from: [{ collectionId: kol }], orderBy: [{ field: { fieldPath: 'zaman' }, direction: 'DESCENDING' }], limit: kac };
+  if (once) q.where = { fieldFilter: { field: { fieldPath: 'zaman' }, op: 'LESS_THAN', value: { timestampValue: once } } };
+  if (alanlar) q.select = { fields: alanlar.map(function (a) { return { fieldPath: a }; }) };
+  return fsIstek(FS_URL + '/' + FB.kok + ':runQuery', { structuredQuery: q }).then(function (r) {
+    return (Array.isArray(r) ? r : []).filter(function (x) { return x.document; }).map(function (x) { return belgeOku(x.document); });
+  });
+}
+function gecmisSayfasi(did) {
+  var S1 = { l: null, son: '', bitti: false, hata: '', did: did || '' };
+  function al() {
+    S1.yuk = true;
+    return sondanAl('gecmis', 100, S1.son).then(function (l) {
+      S1.l = (S1.l || []).concat(l); S1.yuk = false; S1.hata = ''; if (l.length) S1.son = l[l.length - 1].zaman; S1.bitti = l.length < 100;
+    }, function (e) { S1.hata = e.message; S1.yuk = false; }).then(function () { if (YIGIN[YIGIN.length - 1] === S1.sayfa) sayfaCiz(); });
+  }
+  S1.al = al;
+  S1.sayfa = { gecmis: S1,
+    baslik: function () { return 'Değişiklik geçmişi'; },
+    ciz: function () {
+      var h = '<label class="daire-secici' + (S1.did ? ' secili' : '') + '">' + ikon('kisi', 'ds-ik') + '<select data-change="dg-daire" aria-label="Daire seç"><option value="">Tüm değişiklikler</option>' +
+        daireler().map(function (d) { return '<option value="' + esc(d.id) + '"' + (S1.did === d.id ? ' selected' : '') + '>Daire ' + esc(d.no) + '</option>'; }).join('') + '</select><span class="ds-ok" aria-hidden="true">▾</span></label>', gun = '', satir = [];
+      if (S1.hata) return h + '<p class="note warn">' + esc(S1.hata) + '</p>';
+      if (!S1.l) return h + '<p class="note">Yükleniyor…</p>';
+      S1.l.forEach(function (b) {
+        ((jsonMu(b.json) || {}).l || []).forEach(function (x) {
+          if (S1.did && x.d !== S1.did) return;
+          var z = new Date(b.zaman), t = fromDate(z), alt = x.is ? 'Kayıt ' + x.is : x.l.map(function (f) {
+            var ad = esc(ALAN_ADI[f[0]] || 'Bilgi'); return f[1] === '…' || f[2] === '…' ? ad + ' değişti' : ad + ': ' + esc(degerMetni(f[0], f[1])) + ' → <b>' + esc(degerMetni(f[0], f[2])) + '</b>';
+          }).filter(function (m, i, l) { return l.indexOf(m) === i; }).join('<br>');
+          if (t !== gun) { if (gun) satir.push('</div></section>'); satir.push('<h3 class="bk-gun">' + esc(gunBasligi(t)) + '</h3><section class="card"><div class="list">'); gun = t; }
+          satir.push(bilgiSatiri(esc(x.ad).replace(/ ₺/g, '\u00a0₺'), (alt ? alt + '<br>' : '') + esc(kisaKim(b.kim)) + ' · ' + saatMetni(z)));
+        });
+      });
+      if (gun) satir.push('</div></section>');
+      return h + (satir.length ? satir.join('') : bosDurum('fis', 'Kayıtlı değişiklik yok. Bundan sonra yapılanlar burada görünür.')) +
+        (S1.bitti ? '' : '<button type="button" class="btn ghost block" data-act="dg-daha">Daha eskileri göster</button>');
+    } };
+  sayfaAc(S1.sayfa); al();
+}
+function haftalikSayfasi() {
+  var l = null, hata = '', sayfa = {
+    baslik: function () { return 'Haftalık kopyalar'; },
+    ciz: function () {
+      if (hata) return '<p class="note warn">' + esc(hata) + '</p>';
+      if (!l) return '<p class="note">Yükleniyor…</p>';
+      if (!l.length) return bosDurum('fis', 'Henüz haftalık kopya yok. İlk eşitlemede alınır.');
+      return '<p class="note">Bütün kayıtlar haftada bir ayrıca saklanır; son 12 hafta durur. Yüklemeden önce ne ekleneceği gösterilir.</p><section class="card"><div class="list">' + l.map(function (x) {
+        return '<div class="row-wrap"><div class="row"><span class="row-main"><span class="row-title">' + esc(tarihAdi(fromDate(new Date(x.zaman)))) + '</span><span class="row-sub">' + esc(kisaKim(x.kim)) + ' telefonundan</span></span></div>' +
+          '<button type="button" class="btn small ghost" data-act="hk-ac" data-v="' + esc(x.h) + '" data-n="' + x.n + '">Aç</button></div>';
+      }).join('') + '</div></section>';
+    } };
+  sayfaAc(sayfa);
+  sondanAl('yedek', 120, '', ['zaman', 'kim', 'silindi']).then(function (b) {
+    var m = {}; b.forEach(function (x) { var h = x.id.slice(0, 10); m[h] = m[h] || { h: h, n: 0, zaman: x.zaman, kim: x.kim }; m[h].n++; });
+    l = Object.keys(m).sort().reverse().map(function (h) { return m[h]; });
+  }, function (e) { hata = e.message; }).then(function () { if (YIGIN[YIGIN.length - 1] === sayfa) sayfaCiz(); });
+}
+function haftalikAc(h, n) {
+  var ad = []; for (var i = 0; i < n; i++) ad.push(belgeAdi('yedek', h + '-' + i));
+  toast('Kopya indiriliyor…');
+  fsIstek(FS_URL + ':batchGet', { documents: ad }).then(function (r) {
+    var b = (Array.isArray(r) ? r : []).filter(function (x) { return x.found; }).map(function (x) { return belgeOku(x.found); }).sort(function (a, c) { return a.id < c.id ? -1 : 1; });
+    if (b.length !== n) throw senkHata('Kopya eksik geldi', 'ag');
+    W.onImport(b.map(function (x) { return x.json; }).join(''));
+  }).catch(function (e) { toast(e.message); });
+}
 
 /* ---------- Telefonlar: hangi telefon hangi sürümde, en son ne zaman eşitledi ---------- */
 function telefonBildir() {
@@ -854,11 +997,15 @@ function senkDurumuGoster() {
 }
 var ALAN_ADI = { kira: 'Kira', telefon: 'Telefon', kiraci: 'Kiracı adı', girisTarihi: 'Giriş tarihi', baslangic: 'Başlangıç ayı', odemeGunu: 'Ödeme günü', petek: 'Petek sayısı', elkAbone: 'Elektrik abone no', suAbone: 'Su abone no',
   depozito: 'Depozito', depozitoDurum: 'Depozito durumu', aidatYaz: 'Aidat', aidatKis: 'Kış aidatı', yaz: 'Aidat', kis: 'Kış aidatı', tutar: 'Tutar', tarih: 'Tarih', donem: 'Ay', sekil: 'Ödeme şekli', durum: 'Durum', metin: 'Açıklama',
-  aciklama: 'Açıklama', ucret: 'Günlük ücret', cikti: 'Çıkış günü', cikis: 'Çıkış', giris: 'Giriş günü', saat: 'Bildirim saati', tonFiyati: 'Kömür ton fiyatı', tufe: 'TÜFE oranı', ilanTel: 'İlan telefonu', yeni: 'Yeni kira', no: 'Daire no' };
+  aciklama: 'Açıklama', ucret: 'Günlük ücret', cikti: 'Çıkış günü', cikis: 'Çıkış', giris: 'Giriş günü', saat: 'Bildirim saati', tonFiyati: 'Kömür ton fiyatı', tufe: 'TÜFE oranı', ilanTel: 'İlan telefonu', yeni: 'Yeni kira', no: 'Daire no',
+  kiraArtislari: 'Kira artışı', eskiKiracilar: 'Eski kiracılar', teslimler: 'Teslim kaydı', fotolar: 'Fotoğraf', odemeler: 'Ödeme', alinan: 'Alınan', ayKira: 'Ay kirası', bos: 'Boş daire', bosBas: 'Boşaldığı tarih', not: 'Not', kiraciNot: 'Kiracı notu',
+  daireId: 'Daire', daire: 'Daire', ad: 'Ad', tel: 'Telefon', tur: 'Tür', kat: 'Tür', aidat: 'Aidat', aidatGecmis: 'Aidat geçmişi', ortak: 'Kiraya verilmiyor', artisYok: 'Artış yok', artisBildirim: 'Artış mesajı', yapildiTarih: 'Yapıldığı tarih', depozitoAlindi: 'Depozito alındı', iban: 'IBAN', sozlesmeBas: 'Sözleşme başlangıcı', sozlesmeBit: 'Sözleşme bitişi', giderSilinen: 'Gider' };
 var PARA_ALANI = { kira: 1, depozito: 1, aidatYaz: 1, aidatKis: 1, yaz: 1, kis: 1, tutar: 1, ucret: 1, tonFiyati: 1, yeni: 1, eski: 1 };
 function degerMetni(alan, v) {
   if (v === '' || v === 'null') return 'boş';
   if (PARA_ALANI[alan] && isFinite(+v)) return TL(v);
+  if (alan === 'kat') { var gk = GIDER_KAT.filter(function (x) { return x[0] === v; })[0]; return gk ? gk[1] : v; }
+  if (alan === 'tur' && TUR[v]) return TUR[v];
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return tarihAdi(v);
   if (/^\d{4}-\d{2}$/.test(v)) return ayAdi(v);
   return { 'true': 'evet', 'false': 'hayır', alindi: 'alındı', alinmadi: 'alınmadı', bekliyor: 'bekliyor', yapildi: 'yapıldı' }[v] || v;
@@ -868,8 +1015,8 @@ function kayitAdi(kol, id, o) {
   var x = o || (DB[kol] || []).filter(function (r) { return r.id === id; })[0];
   if (!x) return 'Silinmiş kayıt';
   if (kol === 'daireler') return daireAdi(x);
-  if (kol === 'odemeler') return daireAdi(daireBul(x.daireId)) + ' · ' + odemeAdi(x) + ' · ' + TL(x.tutar);
-  if (kol === 'notlar') return (x.daireId ? daireAdi(daireBul(x.daireId)) + ' · ' : '') + String(x.metin || 'Arıza').slice(0, 60);
+  if (kol === 'odemeler') return (daireBul(x.daireId) ? daireAdi(daireBul(x.daireId)) : 'Daire') + ' · ' + odemeAdi(x) + ' · ' + TL(x.tutar);
+  if (kol === 'notlar') return (x.daireId && daireBul(x.daireId) ? daireAdi(daireBul(x.daireId)) + ' · ' : '') + String(x.metin || 'Arıza').slice(0, 60);
   if (kol === 'konaklamalar') return 'Günlük · Daire ' + x.daire + ' · ' + (x.ad || 'Misafir') + ' · ' + tarihAdi(x.giris, false);
   if (kol === 'giderler') return 'Gider · ' + TL(x.tutar) + ' · ' + tarihAdi(x.tarih, false);
   return 'Silinen ödeme';
@@ -917,7 +1064,8 @@ function senkSayfaHtml() {
         'Kalan: <b>' + esc(degerMetni(x.alan, x.kalan)) + '</b> · Yazılmayan: ' + esc(degerMetni(x.alan, x.giden)) + ' · ' + esc(anMetni(x.z)));
     }).join('') + '</div></section>';
   }
-  if (oturum()) s += '<button type="button" class="link orta" data-act="senk-cikis">Bu telefonda çıkış yap</button>';
+  if (oturum()) s += '<section class="card"><button type="button" class="btn ghost block" data-act="dg-ac">Değişiklik geçmişi</button><button type="button" class="btn ghost block" data-act="hk-liste">Haftalık kopyalar</button></section>' +
+    '<button type="button" class="link orta" data-act="senk-cikis">Bu telefonda çıkış yap</button><button type="button" class="link orta" data-act="senk-sil">Çık ve bu telefondaki kayıtları sil</button>';
   return s;
 }
 function senkSayfasi() {
@@ -929,7 +1077,12 @@ function senkSayfasi() {
   /* Sayfa görüldü: aynı uyarı üst bantta bir daha çıkmaz */
   if (yeniCakisma().length) { DB._cakGor = Date.now(); kaydetYerel(); }
 }
+DEGISIM['dg-daire'] = function (el) { var y = YIGIN[YIGIN.length - 1]; if (y && y.gecmis) { y.gecmis.did = el.value; sayfaCiz(); } };
 Object.assign(EYLEM, {
+  'dg-ac': function (el) { gecmisSayfasi(el.dataset.id); },
+  'dg-daha': function () { var y = YIGIN[YIGIN.length - 1]; if (y && y.gecmis && !y.gecmis.yuk) y.gecmis.al(); },
+  'hk-liste': function () { haftalikSayfasi(); },
+  'hk-ac': function (el) { haftalikAc(el.dataset.v, +el.dataset.n); },
   'senk-sayfa': function () { senkSayfasi(); },
   'senk-git': function () { YIGIN = []; sayfaCiz(); S.tab = 'ayarlar'; ciz(); window.scrollTo(0, 0); },
   'senk-simdi': function () {

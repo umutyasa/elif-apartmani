@@ -7,6 +7,10 @@ ESKI = pathlib.Path(os.environ['ESKI']) / 'index.html' if os.environ.get('ESKI')
 BUGUN = '2026-12-20T10:00:00'  # denemelerdeki "bugün"; gerçek takvimden bağımsız
 
 
+# Asıl kayıt sayılmayan bölümler: telefon listesi, değişiklik geçmişi, haftalık kopya, fotoğraf kopyaları
+YAN_KOL = ('telefonlar', 'gecmis', 'yedek', 'fotolar')
+
+
 class Sunucu:
     """Firestore'un uygulamanın kullandığı kısmı: giriş, koşullu toplu yazma, 'şundan sonra değişenler' sorgusu, belge okuma.
     Hata biçimleri gerçeğiyle aynı: belge değişmişse 400 FAILED_PRECONDITION, varsa 409 ALREADY_EXISTS, sorgu hatası liste içinde."""
@@ -56,6 +60,10 @@ class Sunucu:
             return 200, dict(id_token='t2', refresh_token='r2', expires_in='3600')
         if url.endswith(':commit'):
             yazilar = json.loads(govde)['writes']
+            for x in [x for x in yazilar if 'delete' in x]:
+                kol, kimlik = x['delete'].split('/')[-2:]
+                s.kol.get(kol, {}).pop(kimlik, None)
+            yazilar = [x for x in yazilar if 'delete' not in x]
             if tel.surumsuz:
                 for x in yazilar:
                     x['update']['fields'].pop('surum', None)
@@ -77,7 +85,8 @@ class Sunucu:
                 f = x['update']['fields']
                 s.kol.setdefault(kol, {})[kimlik] = dict(json=f['json']['stringValue'], silindi=f['silindi']['booleanValue'], kim=f['kim']['stringValue'], zaman=z, ut=s.yaz(t),
                                                          surum=int(f['surum']['integerValue']) if 'surum' in f else None, gizli=s.gec_gorunen)
-                s.yazilan.append((tel.ad, kol, kimlik))
+                if kol not in YAN_KOL:
+                    s.yazilan.append((tel.ad, kol, kimlik))
                 sonuc.append(dict(updateTime=s.yaz(t), transformResults=[dict(timestampValue=z)]))
             return 200, dict(writeResults=sonuc, commitTime=s.yaz(t))
         if url.endswith(':batchGet'):
@@ -91,7 +100,11 @@ class Sunucu:
             q, z = json.loads(govde)['structuredQuery'], s.yaz(s.an())
             kol = q['from'][0]['collectionId']
             son = saniye(q.get('where', {}).get('fieldFilter', {}).get('value', {}).get('timestampValue', ''))
-            l = sorted((saniye(d['zaman']), i, d) for i, d in s.kol.get(kol, {}).items() if saniye(d['zaman']) > son and not d['gizli'])
+            islem = q.get('where', {}).get('fieldFilter', {}).get('op')
+            l = sorted((saniye(d['zaman']), i, d) for i, d in s.kol.get(kol, {}).items() if (saniye(d['zaman']) < son if islem == 'LESS_THAN' else saniye(d['zaman']) > son) and not d['gizli'])
+            if q['orderBy'][0].get('direction') == 'DESCENDING':
+                l.reverse()
+            l = l[:q.get('limit', len(l))]
             return 200, [dict(document=s.disari(kol, i, d), readTime=z) for _, i, d in l] or [dict(readTime=z)]
         return s.hata(404, 'NOT_FOUND', 'yok')
 
@@ -127,6 +140,7 @@ class Telefon:
         s.ctx = await tarayici.new_context(reduced_motion='reduce', viewport=dict(width=w, height=h), locale='tr-TR', timezone_id='Europe/Istanbul', has_touch=True)
         s.pg = await s.ctx.new_page()
         s.pg.on('pageerror', lambda e: s.hatalar.append(str(e)))
+        s.pg.on('console', lambda m: s.hatalar.append(m.text[:300]) if m.text.startswith('ELIF-HATA') else None)
         await s.pg.expose_binding('pyHttp', s._http)
         on = (SAAT % (json.dumps(tarih), int((bas or time.time()) * 1000))) + KOPRU
         for k, v in (ayar or {}).items():

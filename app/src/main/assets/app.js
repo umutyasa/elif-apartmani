@@ -97,7 +97,7 @@ function pad(n) { return String(n).padStart(2, '0'); }
 function fromDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 function bugun() { return fromDate(new Date()); }
 function buAy() { return bugun().slice(0, 7); }
-function toDate(s) { var p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2] || 1, 12); }
+function toDate(s) { var p = String(s || bugun()).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2] || 1, 12); }
 function ayEkle(ym, n) {
   var p = ym.split('-').map(Number), y = p[0], m = p[1] + n;
   y += Math.floor((m - 1) / 12);
@@ -107,11 +107,11 @@ function ayEkle(ym, n) {
 function gunEkle(s, n) { var d = toDate(s); d.setDate(d.getDate() + n); return fromDate(d); }
 function gunFark(a, b) { return Math.round((toDate(b) - toDate(a)) / 86400000); }
 function aydakiGun(ym) { var p = ym.split('-').map(Number); return new Date(p[0], p[1], 0).getDate(); }
-function ayAdi(ym) { var p = ym.split('-'); return AYLAR[+p[1] - 1] + ' ' + p[0]; }
+function ayAdi(ym) { var p = String(ym || '').split('-'), a = AYLAR[+p[1] - 1]; return a ? a + ' ' + p[0] : 'ayı yazılmamış'; }
 function ayKisa(ym) { var p = ym.split('-'); return AYK[+p[1] - 1] + ' ' + p[0].slice(2); }
 function tarihAdi(s, yil) {
   if (!s) return '';
-  var p = s.split('-');
+  var p = String(s).split('-'); if (!AYLAR[+p[1] - 1]) return String(s);
   return (+p[2]) + ' ' + AYLAR[+p[1] - 1] + (yil === false ? '' : ' ' + p[0]);
 }
 function sezonu(s) { var p = s.split('-').map(Number); return p[1] >= 7 ? p[0] + '-' + (p[0] + 1) : (p[0] - 1) + '-' + p[0]; }
@@ -632,8 +632,8 @@ function ciz() {
   if (!DB.daireler.length && S.tab !== 'ayarlar') nav.hidden = true;
   saatGoster();
   var html;
-  if (!DB.daireler.length && S.tab !== 'ayarlar') html = vKurulum();
-  else html = { ozet: vOzet, daireler: vDaireler, komur: vKomur, gecmis: vGecmis, gunluk: vGunluk, ayarlar: vAyarlar }[S.tab]();
+  if (!DB.daireler.length && S.tab !== 'ayarlar') html = guvenliCiz(vKurulum, 'kurulum');
+  else html = guvenliCiz({ ozet: vOzet, daireler: vDaireler, komur: vKomur, gecmis: vGecmis, gunluk: vGunluk, ayarlar: vAyarlar }[S.tab], S.tab);
   $('#main').innerHTML = resimli(html);
   $('#fab').hidden = S.tab === 'ayarlar' || !DB.daireler.length;
   $('#fab').dataset.act = S.tab === 'gunluk' ? 'kon-yeni' : 'odeme-yeni';
@@ -698,7 +698,7 @@ function ciftKarti() {
   }).join('');
 }
 /* Güncellemeden sonra bir kez görünen kısa not; yeni sürümde kimlik ve satırlar değiştirilir */
-var SURUM_NOTU = { id: '65', l: ['Üstteki bulut işareti kayıtların eşitlenip eşitlenmediğini gösterir.', 'Aidat ve kira, seçtiğiniz aydan itibaren değişir; eski aylar bozulmaz.', 'Kiracı çıkışında kalan borç ve depozito görünür, yanlış çıkış geri alınır.', 'Yarım bıraktığınız form yazdıklarınızla geri gelir.'] };
+var SURUM_NOTU = { id: '66', l: ['Silinen gider, konaklama, arıza, teslim ve daire de Geçmiş → Silinenler’den geri gelir.', 'Kimin neyi değiştirdiği görünür: üstteki bulut işareti → Değişiklik geçmişi.', 'Kayıtların tamamı haftada bir ayrıca saklanır.', 'Yedekten yalnız eksik kayıtlar eklenebilir.'] };
 function surumNotuKarti() {
   var g = ''; try { g = localStorage.getItem('elif-not') || ''; } catch (e) { return ''; }
   if (g === SURUM_NOTU.id || !DB.daireler.length) return '';
@@ -1218,6 +1218,7 @@ function vAyarlar() {
   h += '<section class="card">' + baslik('arac', 'Diğer') + '' +
     '<div class="actions"><button type="button" class="btn ghost" data-act="yedek-al">Dosya olarak kaydet</button>' +
     '<button type="button" class="btn ghost" data-act="yedek-yukle">Dosyadan yükle</button></div>' +
+    (sifreVar() ? '<button type="button" class="btn ghost block" data-act="yedek-parola">Parolalı yedek al</button>' : '') +
     '<button type="button" class="btn ghost block" data-act="metin-ac">Metinden yükle (kopyala-yapıştır)</button>' +
     '<button type="button" class="btn ghost block" data-act="csv">Excel için ödemeleri dışa aktar</button>' +
     '<button type="button" class="btn ghost block" data-act="kontrol">Kayıtları kontrol et</button></section>';
@@ -1227,7 +1228,8 @@ function vAyarlar() {
   h += '<section class="card">' + baslik('bilgi', 'Uygulama') + '' +
     '<dl class="kv"><dt>Sürüm</dt><dd>' + esc(surum) + '</dd><dt>Daire</dt><dd>' + DB.daireler.length + '</dd><dt>Ödeme kaydı</dt><dd>' + DB.odemeler.length + '</dd></dl>' +
     '<div class="actions"><button type="button" class="btn ghost" data-act="guncelleme-kontrol">Güncelleme kontrol et</button>' +
-    '<button type="button" class="btn ghost" data-act="daire-yeni">Daire ekle</button></div></section>';
+    '<button type="button" class="btn ghost" data-act="daire-yeni">Daire ekle</button></div>' +
+    (hataSayisi() ? '<button type="button" class="btn ghost block" data-act="hata-gonder">Hata kaydını gönder (' + hataSayisi() + ')</button>' : '') + '</section>';
   return h;
 }
 
@@ -1323,6 +1325,31 @@ function basiliTutKur() {
 /* ---------- Tam ekran sayfalar ---------- */
 var YIGIN = [];
 function sayfaAc(s) { YIGIN.push(s); sayfaCiz(); taslakGetir(s); tazele($('#sheet'), 1); }
+/* ---------- Hata kaydı ---------- */
+/* Bir kaydın eksiği yüzünden sayfa açılmazsa uygulama kapanmaz: açıklama kartı görünür, hatanın yeri bu telefonda saklanır */
+function hataYaz(e, yer) {
+  var m = String(e && e.message || e).slice(0, 200), l = [];
+  if (typeof console !== 'undefined') console.error('ELIF-HATA ' + yer + ': ' + m + '\n' + (e && e.stack || ''));
+  try {
+    l = JSON.parse(localStorage.getItem('elif-hata') || '[]');
+    if (l[0] && l[0].m === m && l[0].yer === yer) l[0].n = (l[0].n || 1) + 1;
+    else l.unshift({ z: bugun() + ' ' + new Date().toTimeString().slice(0, 5), yer: yer, m: m, iz: String(e && e.stack || '').split('\n').slice(1, 6).join('\n').replace(/file:\S*\//g, ''), surum: BR && BR.webVersion ? BR.webVersion() : 0 });
+    localStorage.setItem('elif-hata', JSON.stringify(l.slice(0, 20)));
+  } catch (x) { /* yoksay */ }
+}
+function hataSayisi() { try { return JSON.parse(localStorage.getItem('elif-hata') || '[]').length; } catch (e) { return 0; } }
+function guvenliCiz(f, yer) {
+  try { return f(); } catch (e) {
+    hataYaz(e, yer);
+    return '<section class="card">' + baslik('uyari', 'Bu sayfa açılamadı') + '<p class="note">Bir kayıtta eksik bilgi var. Kayıtlarınız duruyor, öbür sayfaları kullanabilirsiniz.</p>' +
+      '<button type="button" class="btn block" data-act="hata-gonder">Hata kaydını gönder</button></section>';
+  }
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('error', function (e) { if (e.error) hataYaz(e.error, 'genel'); });
+  window.addEventListener('unhandledrejection', function (e) { if (e.reason && !e.reason.tur) hataYaz(e.reason, 'istek'); });
+}
+
 /* ---------- Yarım kalan form ---------- */
 /* Formda yalnız değiştirilen alanlar tutulur. Geri dönülürse ya da uygulama kapanırsa bu telefonda bir gün saklanır; aynı form açılınca geri gelir, kaydedince silinir. */
 var CIZILI = null, TASLAK = null, TASLAK_ZAMAN = null;
@@ -1391,9 +1418,9 @@ function sayfaCiz() {
   if (!YIGIN.length) { el.hidden = true; CIZILI = null; return; }
   var s = YIGIN[YIGIN.length - 1];
   $('#sheet-title').innerHTML = resimli(esc(s.baslik()));
-  body.innerHTML = resimli(s.ciz());
+  body.innerHTML = resimli(guvenliCiz(s.ciz, 'sayfa'));
   el.hidden = false;
-  if (s.hazir) s.hazir();
+  if (s.hazir) try { s.hazir(); } catch (e) { hataYaz(e, 'sayfa hazır'); }
   CIZILI = s; formHazirla(s); formYaz(s._deger);
   body.scrollTop = s._y || 0;
   var ba = document.getElementById('b-ara'); if (ba && S.bAra) ba.value = S.bAra;
@@ -1975,6 +2002,7 @@ function bildirimTuru(x) {
   return 'kira';
 }
 function gunBasligi(t) {
+  if (!t) return 'Tarihi yazılmamış';
   var g = bugun();
   if (t === g) return 'Bugün';
   if (t === gunEkle(g, 1)) return 'Yarın';
@@ -2236,7 +2264,7 @@ function metinSayfasi() {
     }
   });
 }
-W.onShareStarted = function () { DB.sonYedek = bugun(); kaydet(); if (S.tab === 'ayarlar' && !YIGIN.length) ciz(); };
+W.onShareStarted = function () { if (!S.paylasYedek) return; S.paylasYedek = false; DB.sonYedek = bugun(); kaydet(); if (S.tab === 'ayarlar' && !YIGIN.length) ciz(); };
 /* Şu anda kayıtlı olup yüklenecek yedekte bulunmayanlar */
 function yedekKaybi(o) {
   var l = [['daireler', 'daire'], ['odemeler', 'ödeme'], ['konaklamalar', 'konaklama'], ['giderler', 'gider'], ['notlar', 'arıza']].map(function (t) {
@@ -2249,11 +2277,74 @@ function yedekKaybi(o) {
 W.onImport = function (text) {
   var o;
   try { o = JSON.parse(String(text || '').trim().replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '')); } catch (e) { o = null; }
+  if (o && o.elifYedek && o.veri) { if (sifreVar()) parolaSayfasi(o); else toast('Bu telefonda parolalı yedek açılamıyor'); return; }
   if (o && o.kurulum) { try { o = kurulumAc(o); } catch (e) { o = null; } }
   if (!o || !Array.isArray(o.daireler)) { toast('Bu dosya bir Elif Apartmanı yedeği değil'); return; }
-  onayla('Şu anki kayıtların yerine bu yedek yüklenecek: ' + o.daireler.length + ' daire, ' + (o.odemeler || []).length + ' ödeme. ' + yedekKaybi(o) +
+  o = kimlikTemizle(o);
+  if (DB.daireler.length) yedekSecSayfasi(o); else yedekDegistir(o);
+};
+/* Dosyadan gelen kimlikler sayfaya ve ortak kayda olduğu gibi girmez; bozuk olanlar yenilenir */
+function kimlikTemizle(o) {
+  var m = {}, iyi = /^[\w-]{1,64}$/;
+  function k(v) { v = String(v); return iyi.test(v) ? v : m[v] || (m[v] = yeniId() + Object.keys(m).length); }
+  function gez(x) {
+    if (Array.isArray(x)) { x.forEach(gez); return; }
+    if (!x || typeof x !== 'object') return;
+    ['id', 'daireId'].forEach(function (a) { if (x[a] !== undefined && x[a] !== null && x[a] !== '') x[a] = k(x[a]); });
+    Object.keys(x).forEach(function (a) { gez(x[a]); });
+  }
+  gez(o);
+  (Array.isArray(o.komur) ? o.komur : []).forEach(function (z) {
+    var d = {}; if (!z || !z.daireler) return;
+    Object.keys(z.daireler).forEach(function (a) { d[k(a)] = z.daireler[a]; }); z.daireler = d;
+  });
+  return o;
+}
+function yedekSayim(o) { return [['daireler', 'daire'], ['odemeler', 'ödeme'], ['konaklamalar', 'konaklama'], ['giderler', 'gider'], ['notlar', 'arıza']].map(function (t) { var n = (Array.isArray(o[t[0]]) ? o[t[0]] : []).length; return n ? n + ' ' + t[1] : ''; }).filter(Boolean).join(', '); }
+/* Yedekte olup burada bulunmayanlar. Silinenler’de duranlar sayılmaz: onlar bilerek silinmiştir. */
+function yedekEksikleri(o) {
+  var e = { n: 0 }, sil = {}, dd = {};
+  DB.silinenler.forEach(function (s) { sil[s.id.slice(1)] = 1; });
+  DB.konSilinen.concat(DB.giderSilinen).forEach(function (id) { sil[id] = 1; });
+  DB.daireler.forEach(function (d) { dd[d.id] = 1; });
+  ['daireler', 'odemeler', 'notlar', 'konaklamalar', 'giderler'].forEach(function (kol) {
+    var g = {}; DB[kol].forEach(function (x) { g[x.id] = 1; });
+    e[kol] = (Array.isArray(o[kol]) ? o[kol] : []).filter(function (x) {
+      if (!x || !x.id || g[x.id] || sil[x.id]) return false;
+      if (kol === 'daireler') { if (DB.daireler.some(function (d) { return String(d.no) === String(x.no); })) return false; dd[x.id] = 1; }
+      return kol !== 'odemeler' || dd[x.daireId];
+    });
+    e.n += e[kol].length;
+  });
+  var sz = {}; DB.komur.forEach(function (k) { sz[k.sezon] = 1; });
+  e.komur = (Array.isArray(o.komur) ? o.komur : []).filter(function (k) { return k && k.sezon && !sz[k.sezon]; }); e.n += e.komur.length;
+  return e;
+}
+function yedekSecSayfasi(o) {
+  sayfaAc({
+    yedek: o,
+    baslik: function () { return 'Yedeği yükle'; },
+    ciz: function () {
+      var e = yedekEksikleri(o), son = (o.odemeler || []).reduce(function (t, x) { return x && x.tarih > t ? x.tarih : t; }, '');
+      return '<section class="card">' + baslik('kaydet', 'Bu yedekte') + '<p style="margin:0">' + esc(yedekSayim(o)) + (son ? '. Son ödeme ' + esc(tarihAdi(son)) : '') + '.</p></section>' +
+        '<section class="card">' + baslik('onay', 'Yalnız eksikleri ekle') + '<p class="note">' + (e.n ? 'Yedekte olup burada bulunmayan kayıtlar eklenir: <b>' + esc(yedekSayim(e) || e.n + ' kömür sezonu') + '</b>. Şimdiki kayıtlar değişmez.' : 'Yedekteki bütün kayıtlar burada zaten var.') + '</p>' +
+        (e.n ? '<button type="button" class="btn block" data-act="yedek-ekle">Eksikleri ekle</button>' : '') + '</section>' +
+        '<section class="card">' + baslik('uyari', 'Tamamen değiştir') + '<p class="note">' + esc(yedekKaybi(normalizeKopya(o))) + (DB._oturum ? ' Ortak kullanım açık: aynı kayıtlar öbür telefonlardan da silinir.' : '') + '</p>' +
+        '<button type="button" class="btn danger block" data-act="yedek-tam">Tamamen değiştir</button></section>';
+    }
+  });
+}
+function normalizeKopya(o) { return normalize(JSON.parse(JSON.stringify(o))); }
+function yedekEkle(o) {
+  var v = normalizeKopya(o), e = yedekEksikleri(v);
+  ['daireler', 'odemeler', 'notlar', 'konaklamalar', 'giderler', 'komur'].forEach(function (kol) { e[kol].forEach(function (x) { DB[kol].push(x); }); });
+  IDX = null; kaydet(); YIGIN = []; sayfaCiz(); ciz(); toast(e.n + ' kayıt eklendi');
+}
+function yedekDegistir(o) {
+  onayla('Şu anki kayıtların yerine bu yedek yüklenecek: ' + (yedekSayim(o) || 'boş yedek') + '. ' + yedekKaybi(o) +
     (DB._oturum ? ' Ortak kullanım açık: aynı kayıtlar öbür telefonlardan da silinir.' : ''),
     'Yedeği yükle', function () {
+      try { if (BR && BR.yedekNokta) BR.yedekNokta(); } catch (e) { /* yoksay */ }
       var eski = DB;
       DB = normalize(o); Object.keys(DB).forEach(function (k) { if (k.charAt(0) === '_') delete DB[k]; });
       var aktar = typeof yedektenSonra === 'function' ? yedektenSonra(eski) : null;
@@ -2263,7 +2354,37 @@ W.onImport = function (text) {
         aktar.then(function () { toast('Ortak kayıtlar güncellendi'); }, function (e) { toast(e.message + ' Bağlantı gelince kendiliğinden tamamlanacak.'); });
       } else toast('Yedek yüklendi');
     });
-};
+}
+/* ---------- Parolalı yedek (AES-GCM; parola PBKDF2 ile anahtara çevrilir) ---------- */
+function b64(u) { var s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
+function b64Oku(t) { var s = atob(t), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function sifreVar() { return typeof crypto !== 'undefined' && !!crypto.subtle; }
+function sifreAnahtari(parola, tuz) {
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(parola), 'PBKDF2', false, ['deriveKey']).then(function (k) {
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: tuz, iterations: 310000, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  });
+}
+function yedekSifrele(metin, parola) {
+  var tuz = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  return sifreAnahtari(parola, tuz).then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(metin)); })
+    .then(function (v) { return JSON.stringify({ elifYedek: 1, tarih: bugun(), tuz: b64(tuz), iv: b64(iv), veri: b64(new Uint8Array(v)) }); });
+}
+function yedekCoz(o, parola) {
+  return sifreAnahtari(parola, b64Oku(o.tuz)).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64Oku(o.iv) }, k, b64Oku(o.veri)); })
+    .then(function (v) { return new TextDecoder().decode(v); });
+}
+function parolaSayfasi(o) {
+  sayfaAc({
+    sifreli: o,
+    baslik: function () { return o ? 'Parolalı yedek' : 'Parolalı yedek al'; },
+    ciz: function () {
+      return '<p class="note">' + (o ? 'Bu yedek parolayla korunuyor. Yedeği alırken yazdığınız parolayı girin.' : 'Yedek dosyası bu parola olmadan açılamaz. Parolayı unutursanız dosya kurtarılamaz; bir yere yazın.') + '</p>' +
+        '<div class="field"><label for="py-1">Parola</label><input id="py-1" type="password" autocomplete="off"></div>' +
+        (o ? '' : '<div class="field"><label for="py-2">Parola (yeniden)</label><input id="py-2" type="password" autocomplete="off"></div>') +
+        '<button type="button" class="btn block" data-act="' + (o ? 'parola-ac' : 'parola-yedek') + '">' + (o ? 'Yedeği aç' : 'Yedeği al') + '</button>';
+    }
+  });
+}
 function csvAktar() {
   function hucre(v) { var s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   var satirlar = [['Ödeme tarihi', 'Daire', 'Kiracı', 'Tür', 'Dönem', 'Tutar', 'Ödeme şekli', 'Not']];
@@ -2400,7 +2521,8 @@ var EYLEM = {
   'daire-kaydet': function (el) { daireKaydet(el.dataset.id || null); },
   'daire-sil': function (el) {
     var id = el.dataset.id, d = daireBul(id), n = DB.odemeler.filter(function (o) { return o.daireId === id; }).length;
-    onayla('Daire ' + d.no + ' ve bu daireye ait ' + n + ' ödeme kaydı silinecek. Bu işlem geri alınamaz.', 'Daireyi sil', function () {
+    onayla('Daire ' + d.no + ' ve bu daireye ait ' + n + ' ödeme kaydı silinecek. 30 gün içinde Geçmiş → Silinenler’den geri getirilebilir.', 'Daireyi sil', function () {
+      silinenEkle('daire', daireBul(id));
       DB.daireler = DB.daireler.filter(function (x) { return x.id !== id; });
       odemeleriSil(function (o) { return o.daireId === id; });
       kaydet(); YIGIN = []; sayfaCiz(); ciz(); toast('Daire silindi');
@@ -2437,7 +2559,7 @@ var EYLEM = {
     var id = FORM.id;
     onayla('Bu ödeme kaydı silinecek.', 'Ödemeyi sil', function () {
       odemeleriSil(function (o) { return o.id === id; });
-      kaydet(); YIGIN.pop(); YIGIN.pop(); sayfaCiz(); ciz(); toast('Ödeme silindi. 30 gün içinde Geçmiş → Silinen ödemeler’den geri getirilebilir.');
+      kaydet(); YIGIN.pop(); YIGIN.pop(); sayfaCiz(); ciz(); toast('Ödeme silindi. 30 gün içinde Geçmiş → Silinenler’den geri getirilebilir.');
     });
   },
   'onay-evet': function () { var s = YIGIN[YIGIN.length - 1]; if (s && s.onay) s.onay(); },
@@ -2455,10 +2577,29 @@ var EYLEM = {
   },
   'bildirim-izin': function () { if (BR && BR.requestNotifications) BR.requestNotifications(); },
   'yedek-al': yedekAl,
+  'yedek-ekle': function () { var y = YIGIN[YIGIN.length - 1]; if (y && y.yedek) yedekEkle(y.yedek); },
+  'yedek-tam': function () { var y = YIGIN[YIGIN.length - 1]; if (y && y.yedek) yedekDegistir(y.yedek); },
+  'yedek-parola': function () { parolaSayfasi(null); },
+  'parola-yedek': function (el) {
+    var p = $('#py-1').value; if (p.length < 6) { toast('Parola en az 6 karakter olsun'); return; }
+    if (p !== $('#py-2').value) { toast('İki parola aynı değil'); return; }
+    el.disabled = true;
+    yedekSifrele(JSON.stringify(temizVeri()), p).then(function (t) { sayfaKapat(); S.bekleyenYedek = true; dosyaKaydet(t, 'elif-apartmani-parolali-yedek-' + bugun() + '.json', 'application/json'); }, function () { el.disabled = false; toast('Yedek alınamadı'); });
+  },
+  'parola-ac': function (el) {
+    var y = YIGIN[YIGIN.length - 1], p = $('#py-1').value; if (!p || !y.sifreli) return;
+    el.disabled = true;
+    yedekCoz(y.sifreli, p).then(function (t) { sayfaKapat(); W.onImport(t); }, function () { el.disabled = false; toast('Parola yanlış ya da dosya bozuk'); });
+  },
+  'hata-gonder': function () {
+    var t = ''; try { t = JSON.parse(localStorage.getItem('elif-hata') || '[]').map(function (h) { return h.z + ' · ekran ' + h.surum + ' · ' + h.yer + (h.n ? ' · ' + h.n + ' kez' : '') + '\n' + h.m + '\n' + h.iz; }).join('\n\n'); } catch (e) { /* yoksay */ }
+    if (BR && BR.shareFile) BR.shareFile(t || 'Hata yok', 'elif-apartmani-hata.txt', 'text/plain'); else kopyala(t, 'Hata kaydı');
+  },
   'metin-ac': function () { metinSayfasi(); },
   'metin-yukle': function () { var t = $('#m-metin').value; if (!t.trim()) { toast('Önce metni yapıştırın'); return; } W.onImport(t); },
   'drive-yedekle': function () {
     if (!(BR && BR.shareFile)) { yedekAl(); return; }
+    S.paylasYedek = true;
     BR.shareFile(JSON.stringify(temizVeri()), 'elif-apartmani-yedek-' + bugun() + '.json', 'application/json');
   },
   'drive-yukle': function () {
@@ -2489,6 +2630,14 @@ var EYLEM = {
   'senk-cikis': function () {
     onayla('Bu telefonda ortak kullanımdan çıkış yapılacak. Kayıtlar telefonda kalır; yeniden girince bu arada yazdıklarınız da gönderilir.', 'Çıkış yap', function () {
       cikisYap(); YIGIN = []; sayfaCiz(); ciz(); toast('Çıkış yapıldı');
+    });
+  },
+  'senk-sil': function () {
+    var n = typeof bekleyenSay === 'function' ? bekleyenSay() : 0;
+    onayla('Çıkış yapılacak ve bu telefondaki bütün kayıtlar silinecek. Ortak kayıt ve öbür telefonlar etkilenmez.' + (n ? ' DİKKAT: ' + n + ' kayıt henüz ortak kayda gönderilmedi, onlar kaybolur.' : ''), 'Çık ve sil', function () {
+      cikisYap(); DB = normalize({}); kaydetYerel(); hatirlatmalariGonder();
+      try { if (BR && BR.hepsiniSil) BR.hepsiniSil(); localStorage.removeItem('elif-taslak'); localStorage.removeItem('elif-hata'); } catch (e) { /* yoksay */ }
+      TASLAK = null; YIGIN = []; sayfaCiz(); S.tab = 'ozet'; ciz(); toast('Bu telefondaki kayıtlar silindi');
     });
   },
   'artis-ac': function (el) { artisSayfasi(el.dataset.id); },
@@ -2849,7 +2998,13 @@ function isKaydet(id) {
   kaydet(); sayfaKapat(); yenile(); toast('Kaydedildi');
 }
 
-/* ---------- 4) Silinen ödemeler ---------- */
+/* ---------- 4) Silinenler: ödeme {odeme}, öbür türler {tur, kayit, daireId} olarak 30 gün saklanır ---------- */
+var SILINEN_AD = { gider: 'Gider', konaklama: 'Konaklama', is: 'Arıza / iş', teslim: 'Teslim kaydı', daire: 'Daire' };
+function silinenEkle(tur, kayit, daireId) {
+  if (!kayit) return;
+  DB.silinenler = DB.silinenler.filter(function (x) { return x.id !== 's' + kayit.id; });
+  DB.silinenler.push({ id: 's' + kayit.id, tur: tur, kayit: kayit, daireId: daireId || '', silinme: bugun(), kim: kimdir() });
+}
 function odemeleriSil(filtre) {
   var silinen = [], simdi = bugun(), kim = kimdir();
   DB.odemeler = DB.odemeler.filter(function (o) {
@@ -2862,32 +3017,70 @@ function odemeleriSil(filtre) {
 }
 function silinenleriTemizle() {
   var sinir = gunEkle(bugun(), -30);
-  DB.silinenler = DB.silinenler.filter(function (s) { return s.silinme >= sinir; });
+  DB.silinenler = DB.silinenler.filter(function (s) {
+    if (s.silinme >= sinir) return true;
+    (s.kayit && s.kayit.fotolar || []).forEach(function (f) { try { if (BR && BR.fotoSil) BR.fotoSil(f.ad); } catch (e) { /* yoksay */ } });
+    return false;
+  });
+}
+function silinenMetni(s) {
+  var x = s.kayit, d;
+  if (s.odeme) { d = daireBul(s.odeme.daireId); return [d ? d.no : '?', TUR[s.odeme.tur] + ' · ' + TL(s.odeme.tutar), (s.odeme.tur === 'kira' || s.odeme.tur === 'aidat') && s.odeme.donem ? ayAdi(s.odeme.donem) : '']; }
+  if (!x) return ['?', 'Silinen kayıt', ''];
+  if (s.tur === 'gider') return ['₺', 'Gider · ' + TL(x.tutar), (x.aciklama ? x.aciklama.slice(0, 40) + ' · ' : '') + tarihAdi(x.tarih, false)];
+  if (s.tur === 'konaklama') return [x.daire, 'Konaklama · ' + (x.ad || 'Misafir'), tarihAdi(x.giris, false)];
+  if (s.tur === 'daire') return [x.no, 'Daire ' + x.no + (x.kiraci ? ' · ' + x.kiraci : ''), 'ödemeleriyle birlikte'];
+  d = daireBul(s.daireId || x.daireId);
+  if (s.tur === 'teslim') return [d ? d.no : '?', (x.tur === 'giris' ? 'Giriş' : 'Çıkış') + ' teslimi', tarihAdi(x.tarih, false)];
+  return [d ? d.no : '–', String(x.metin || 'Arıza').slice(0, 50), 'arıza / iş'];
 }
 function silinenlerSayfasi() {
   sayfaAc({
-    baslik: function () { return 'Silinen ödemeler'; },
+    baslik: function () { return 'Silinenler'; },
     ciz: function () {
-      var l = DB.silinenler.slice().sort(function (a, b) { return a.silinme < b.silinme ? 1 : -1; });
-      if (!l.length) return bosDurum('cop', 'Son 30 günde silinen ödeme yok.');
-      return '<p class="note">Silinen ödemeler 30 gün burada durur. “Geri getir” ile ödeme eski haline döner.</p>' +
-        '<section class="card"><div class="list">' + l.map(function (s) {
-          var o = s.odeme, d = daireBul(o.daireId);
-          return '<div class="row-wrap"><div class="row"><span class="no">' + esc(d ? d.no : '?') + '</span>' +
-            '<span class="row-main"><span class="row-title sar">' + TUR[o.tur] + ' · ' + TL(o.tutar).replace(' ', '\u00a0') + '</span>' +
-            '<span class="row-sub">' + ((o.tur === 'kira' || o.tur === 'aidat') && o.donem ? esc(ayAdi(o.donem)) + ' · ' : '') +
-            'silindi ' + esc(tarihAdi(s.silinme, false)) + (s.kim ? ' · ' + esc(kisaKim(s.kim)) : '') + '</span></span></div>' +
-            '<button type="button" class="btn small ghost" data-act="geri-getir" data-id="' + s.id + '">Geri getir</button></div>';
-        }).join('') + '</div></section>';
+      var daireSil = {}; DB.silinenler.forEach(function (s) { if (s.tur === 'daire') daireSil[s.kayit.id] = 1; });
+      /* Silinen dairenin ödemeleri daireyle birlikte döner, ayrı ayrı sıralanmaz */
+      var l = DB.silinenler.filter(function (s) { return !(s.odeme && daireSil[s.odeme.daireId]); }).sort(function (a, b) { return a.silinme < b.silinme ? 1 : -1; }), kac = S.sSay || 100;
+      if (!l.length) return bosDurum('cop', 'Son 30 günde silinen kayıt yok.');
+      return '<p class="note">Silinen kayıtlar 30 gün burada durur. “Geri getir” ile eski haline döner.</p>' +
+        '<section class="card"><div class="list">' + l.slice(0, kac).map(function (s) {
+          var m = silinenMetni(s);
+          return '<div class="row-wrap"><div class="row"><span class="no">' + esc(m[0]) + '</span>' +
+            '<span class="row-main"><span class="row-title sar">' + esc(m[1]).replace(/ ₺/g, '\u00a0₺') + '</span>' +
+            '<span class="row-sub">' + (m[2] ? esc(m[2]) + ' · ' : '') + 'silindi ' + esc(tarihAdi(s.silinme, false)) + (s.kim ? ' · ' + esc(kisaKim(s.kim)) : '') + '</span></span></div>' +
+            '<button type="button" class="btn small ghost" data-act="geri-getir" data-id="' + esc(s.id) + '">Geri getir</button></div>';
+        }).join('') + '</div></section>' + (l.length > kac ? '<button type="button" class="btn ghost block" data-act="s-daha">Daha eskileri göster</button>' : '');
     }
   });
 }
+function varMi(l, id) { return l.some(function (x) { return x.id === id; }); }
 function geriGetir(id) {
-  var s = DB.silinenler.filter(function (x) { return x.id === id; })[0];
+  var s = DB.silinenler.filter(function (x) { return x.id === id; })[0], x = s && s.kayit, ne = 'Ödeme';
   if (!s) return;
-  DB.silinenler = DB.silinenler.filter(function (x) { return x.id !== id; });
-  if (!DB.odemeler.some(function (o) { return o.id === s.odeme.id; })) DB.odemeler.push(s.odeme);
-  kaydet(); sayfaCiz(); toast('Ödeme geri getirildi');
+  if (s.odeme) {
+    if (!daireBul(s.odeme.daireId)) { toast('Önce bu ödemenin dairesini geri getirin'); return; }
+    if (!varMi(DB.odemeler, s.odeme.id)) DB.odemeler.push(s.odeme);
+  } else {
+    ne = SILINEN_AD[s.tur] || 'Kayıt';
+    if (s.tur === 'gider' || s.tur === 'konaklama') {
+      /* Silinmiş sayılan kimlik öbür telefonlarda görünmez: yeni kimlikle döner */
+      x = degDamga(Object.assign({}, x, { id: yeniId() })); DB[s.tur === 'gider' ? 'giderler' : 'konaklamalar'].push(x);
+    } else if (s.tur === 'is') { if (!varMi(DB.notlar, x.id)) DB.notlar.push(x); }
+    else if (s.tur === 'teslim') {
+      var d = daireBul(s.daireId); if (!d) { toast('Önce bu teslimin dairesini geri getirin'); return; }
+      d.teslimler = d.teslimler || []; if (!varMi(d.teslimler, x.id)) d.teslimler.push(x);
+    } else if (s.tur === 'daire') {
+      if (DB.daireler.some(function (y) { return String(y.no) === String(x.no); })) { toast('Daire ' + x.no + ' zaten var'); return; }
+      DB.daireler.push(x);
+      DB.silinenler = DB.silinenler.filter(function (y) {
+        if (!y.odeme || y.odeme.daireId !== x.id || y.silinme !== s.silinme) return true;
+        if (!varMi(DB.odemeler, y.odeme.id)) DB.odemeler.push(y.odeme);
+        return false;
+      });
+    }
+  }
+  DB.silinenler = DB.silinenler.filter(function (y) { return y.id !== id; });
+  kaydet(); sayfaCiz(); ciz(); toast(ne + ' geri getirildi');
 }
 
 /* ---------- Olaylar ---------- */
@@ -2906,8 +3099,9 @@ Object.assign(EYLEM, {
   'is-sil': function (el) {
     var id = el.dataset.id;
     onayla('Bu iş kaydı silinecek.', 'Sil', function () {
+      silinenEkle('is', DB.notlar.filter(function (n) { return n.id === id; })[0]);
       DB.notlar = DB.notlar.filter(function (n) { return n.id !== id; });
-      kaydet(); YIGIN.pop(); YIGIN.pop(); sayfaCiz(); ciz(); toast('Silindi');
+      kaydet(); YIGIN.pop(); YIGIN.pop(); sayfaCiz(); ciz(); toast('Silindi. Geçmiş → Silinenler’den geri getirilebilir.');
     });
   },
   'is-durum': function (el) {
@@ -2918,7 +3112,8 @@ Object.assign(EYLEM, {
     kaydet(); yenile(); toast(n.durum === 'yapildi' ? 'Yapıldı olarak işaretlendi' : 'Tekrar bekleyen işlere alındı');
   },
   'silinenler': function () { silinenlerSayfasi(); },
-  'geri-getir': function (el) { geriGetir(el.dataset.id); }
+  'geri-getir': function (el) { geriGetir(el.dataset.id); },
+  's-daha': function () { S.sSay = (S.sSay || 100) + 100; sayfaCiz(); }
 });
 
 /* ---------- Gider defteri, hesap dökümü, ay sonu özeti ---------- */
@@ -2931,7 +3126,13 @@ function giderKat(k) { for (var i = 0; i < GIDER_KAT.length; i++) if (GIDER_KAT[
 function giderToplam(filtre) { return DB.giderler.filter(filtre).reduce(function (t, g) { return t + (+g.tutar || 0); }, 0); }
 
 /* Ay sonu özeti: her ayın 20'sinde tek bildirim */
+/* Sonraki ayların tutarı bilinmez: uygulama o güne kadar hiç açılmazsa yalnız hatırlatma gelir */
 function ayOzetiBildirimi(gun0, son) {
+  return ayOzetiBuAy(gun0, son).concat([1, 2].map(function (n) {
+    var a = ayEkle(buAy(), n); return { tarih: a + '-20', tur: 'ozet', baslik: AYLAR[+a.slice(5) - 1] + ' özeti', daireler: [], metin: 'Bu ayın ödeme durumunu görmek için uygulamayı açın.' };
+  }).filter(function (x) { return x.tarih >= gun0 && x.tarih <= son; }));
+}
+function ayOzetiBuAy(gun0, son) {
   var cur = buAy(), t = cur + '-20';
   if (t < gun0 || t > son) return [];
   var top = 0, odeyen = 0, bek = 0, od = 0, satir = [], ids = [];
@@ -3101,9 +3302,10 @@ Object.assign(EYLEM, {
   'gider-sil': function (el) {
     var id = el.dataset.id;
     onayla('Bu gider silinecek.', 'Sil', function () {
+      silinenEkle('gider', DB.giderler.filter(function (g) { return g.id === id; })[0]);
       DB.giderler = DB.giderler.filter(function (g) { return g.id !== id; });
       DB.giderSilinen = (DB.giderSilinen || []).concat([id]);
-      kaydet(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi');
+      kaydet(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi. Geçmiş → Silinenler’den geri getirilebilir.');
     });
   },
   'gd-kat': function (el) {
@@ -3415,7 +3617,7 @@ var REHBER = [
   { k: 'Ödemeler', ik: 'para', l: [
     ['Kira ödemesi nasıl girilir?', 'En kolayı: Daireler sayfasında ödeyen dairenin sağındaki yeşil ✓ düğmesine dokunun; o ayın kirası ve aidatı bugünün tarihiyle kaydedilir. Farklı tutar, tarih ya da ödeme şekli için sağ alttaki “+ Ödeme Gir” düğmesini kullanın.', 'odeme-yeni'],
     ['Yanlışlıkla ödendi yaptım, nasıl geri alırım?', '✓ düğmesine bastıktan sonra altta çıkan “Geri al”a 6 saniye içinde dokunun. Kaçırdıysanız Geçmiş sayfasında ödemeye dokunun, “Ödemeyi sil” deyin.', 'sekme:gecmis'],
-    ['Sildiğim ödemeyi geri getirebilir miyim?', 'Evet. Silinen ödemeler 30 gün saklanır: Geçmiş → sağ üstteki “Silinenler” → “Geri getir”.', 'silinenler'],
+    ['Sildiğim ödemeyi geri getirebilir miyim?', 'Evet. Silinen ödeme, gider, konaklama, arıza, teslim ve daire 30 gün saklanır: Geçmiş → sağ üstteki “Silinenler” → “Geri getir”.', 'silinenler'],
     ['Eksik (kısmi) ödeme nasıl girilir?', '“+ Ödeme Gir” ile daireyi ve ayı seçip gelen tutarı yazın. Kalan kısım sarı “Kısmi” olarak görünür ve hatırlatılmaya devam eder.', 'odeme-yeni'],
     ['Kaydederken sarı uyarı çıktı, ne yapmalıyım?', 'Ay zaten ödenmişse, tutar kalandan fazlaysa ya da çok düşükse, tarih ileriyse uygulama kaydetmeden önce uyarır. Doğruysa “Yine de kaydet”e dokunun; yanlışsa alanı düzeltin, uyarı kendiliğinden kalkar.', ''],
     ['Kiracıya “ödemeniz alındı” mesajı nasıl gönderilir?', 'Ödemeyi kaydedince altta yeşil “Kiracıya bildir” çıkar; dokununca WhatsApp hazır mesajla açılır. Sonradan göndermek için Geçmiş’te ödemeye dokunun.', ''],
@@ -3473,7 +3675,11 @@ var REHBER = [
     ['Şifremi unuttum.', 'Ayarlar → Ortak kullanım → “Şifremi unuttum”. E‑postanıza sıfırlama bağlantısı gelir.', 'sekme:ayarlar'],
     ['Yedek nasıl alınır?', 'Uygulama her gün kendiliğinden yedek alır (Ayarlar → Otomatik yedek). Ayda bir de Ayarlar → “Drive’a yedekle” ile en güvenli kopyayı alın.', 'sekme:ayarlar'],
     ['Telefon değişirse ne olur?', 'Yeni telefona uygulamayı kurup aynı e‑postayla giriş yapın; bütün kayıtlar geri gelir. Gerekirse Ayarlar → “Yedekten yükle”.', 'sekme:ayarlar'],
-    ['Kayıtların altında kimin adı yazıyor?', 'İşlemi yapan kişinin adı: Umut, Murat ya da Ömer.', '']
+    ['Kayıtların altında kimin adı yazıyor?', 'İşlemi yapan kişinin adı: Umut, Murat ya da Ömer.', ''],
+    ['Kimin neyi değiştirdiğini nerede görürüm?', 'Üstteki bulut işareti → “Değişiklik geçmişi”. Her satırda eski ve yeni değer, değiştiren kişi ve saat yazar; tek bir daire de seçilebilir.', 'senk-sayfa'],
+    ['Yedeği yükleyince yeni kayıtlarım silinir mi?', '“Eksikleri ekle”yi seçerseniz silinmez, yalnız burada olmayanlar gelir. “Tamamen değiştir” seçilirse kayıtlar yedekteki haline döner; ne silineceği önceden yazar.'],
+    ['Haftalık kopya nedir?', 'Ortak kullanım açıksa bütün kayıtlar haftada bir ayrıca saklanır, son 12 hafta durur. Bulut işareti → “Haftalık kopyalar”.', 'senk-sayfa'],
+    ['Yedeğe parola konabilir mi?', 'Evet. Ayarlar → Diğer → “Parolalı yedek al”. Parola unutulursa dosya açılamaz.', 'sekme:ayarlar']
   ] },
   { k: 'Görünüm ve telefon', ik: 'kalem', l: [
     ['Adım adım öğretici var mı?', 'Evet. Üst banttaki kep simgesine dokunun; bir konu seçince ekranda ilgili düğme sarı çerçeveyle gösterilir ve adım adım anlatılır. Hiçbir kayıt değişmez.', 'ogretici'],
@@ -3916,10 +4122,9 @@ Object.assign(EYLEM, {
   'teslim-sil': function (el) {
     var d = daireBul(el.dataset.id), tid = el.dataset.t;
     onayla('Bu teslim kaydı ve fotoğrafları silinecek.', 'Sil', function () {
-      var t = teslimBul(d, tid);
-      (t && t.fotolar || []).forEach(function (f) { try { if (BR && BR.fotoSil) BR.fotoSil(f.ad); } catch (e) { /* yoksay */ } });
+      silinenEkle('teslim', teslimBul(d, tid), d.id);
       d.teslimler = (d.teslimler || []).filter(function (x) { return x.id !== tid; });
-      kaydet(); YIGIN.pop(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi');
+      kaydet(); YIGIN.pop(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi. Geçmiş → Silinenler’den geri getirilebilir.');
     });
   },
   'teslim-paylas': function (el) {
@@ -4583,9 +4788,10 @@ Object.assign(EYLEM, {
   'kon-sil': function (el) {
     var kid = el.dataset.k;
     onayla('Bu konaklama kaydı silinecek.', 'Sil', function () {
+      silinenEkle('konaklama', DB.konaklamalar.filter(function (x) { return x.id === kid; })[0]);
       DB.konaklamalar = (DB.konaklamalar || []).filter(function (x) { return x.id !== kid; });
       DB.konSilinen = (DB.konSilinen || []).concat([kid]);
-      kaydet(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi');
+      kaydet(); YIGIN.pop(); YIGIN.pop(); if (YIGIN.length) sayfaCiz(); else sayfaKapat(); ciz(); toast('Silindi. Geçmiş → Silinenler’den geri getirilebilir.');
     });
   },
   'kon-wa': function (el) {

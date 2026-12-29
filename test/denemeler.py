@@ -56,6 +56,10 @@ async def tikla(t, act, kap=''):
     await t.js("(()=>{var b=document.querySelector(%s);if(!b)throw new Error('düğme yok: %s');b.click()})()" % (json.dumps('%s [data-act="%s"]' % (kap, act)), act))
 
 
+async def tikla_sayfa(t, act):
+    await t.js("EYLEM['%s']({dataset:{}})" % act)
+
+
 async def yine(t, act, kap='#sheet-body'):
     """Uyarıdan sonraki ikinci dokunuş (uyarı ilk 0,6 saniye dokunuşu saymaz)."""
     await t.bekle(650)
@@ -374,6 +378,7 @@ async def _(o):
     yedek = await a.js("JSON.stringify(temizVeri())")
     await a.js("EYLEM['hizli-odendi']({dataset:{id:'d02'}});DB.konaklamalar.push({id:'k9',daire:'2',giris:'2026-12-19',ucret:1500});1")
     await a.pg.evaluate('t=>window.onImport(t)', yedek)
+    await a.js("EYLEM['yedek-tam']()")
     m = await a.js("document.getElementById('sheet-body').innerText")
     assert '2 ödeme' in m and '1 konaklama' in m and 'öbür telefon' in m.lower(), m
 
@@ -652,6 +657,160 @@ async def _(o):
     esit(await t.js("!!document.querySelector('[data-act=not-tamam]')"), False, 'ikinci açılışta not')
 
 
+# ---------- Yedek ve geri getirme ----------
+@deneme('Silinen her kayıt türü geri geliyor, toplamlar ilk haline dönüyor, öbür telefonda da (O7)')
+async def _(o):
+    v = ornek()
+    v['konaklamalar'] = [konaklama('k1', '2026-12-10', '2026-12-12', '2026-12-12', alinan=1000)]
+    v['giderler'] = [dict(id='g1', kat='su', tutar=250, tarih='2026-12-01', aciklama='su')]
+    v['notlar'] = [dict(id='n1', daireId='d02', metin='musluk', durum='bekliyor', tarih='2026-12-01')]
+    v['daireler'][2]['teslimler'] = [dict(id='t1', tur='giris', tarih='2026-01-05', kontrol={}, fotolar=[])]
+    srv, a, b = await o.ikili(v)
+    say = "[DB.daireler.length,DB.odemeler.length,DB.notlar.length,DB.giderler.length,DB.konaklamalar.length,teslimler(),toplam()]"
+    for t in (a, b):
+        await t.js("window.teslimler=()=>DB.daireler.reduce((x,d)=>x+(d.teslimler||[]).length,0);window.toplam=()=>DB.odemeler.reduce((x,o)=>x+o.tutar,0)+DB.giderler.reduce((x,o)=>x+o.tutar,0)+DB.konaklamalar.reduce((x,k)=>x+konKazanc(k,'2026'),0)")
+    ilk = await a.js(say)
+    for ac_, act, veri in (("giderFormu('g1')", 'gider-sil', ''), ("konFormu('k1')", 'kon-sil', ''), ("isFormu('n1')", 'is-sil', ''), ("daireSayfasi('d03');teslimFormu('d03','giris','t1')", 'teslim-sil', ''), ("daireFormu('d02')", 'daire-sil', '')):
+        await a.js(ac_)
+        await tikla(a, act, '#sheet-body')
+        await a.js("EYLEM['onay-evet']();YIGIN=[];sayfaCiz()")
+    son = await a.js(say)
+    assert son[0] == ilk[0] - 1 and son[1] < ilk[1] and son[2:6] == [0, 0, 0, 0], son
+    await a.esitle()
+    await b.esitle()
+    esit(await b.js(say), son, 'öbür telefonda silinmiş hali')
+    await b.js("silinenlerSayfasi()")
+    esit(await b.js("document.querySelectorAll('#sheet-body [data-act=geri-getir]').length"), 5, 'listede (dairenin ödemeleri ayrıca yazılmaz)')
+    await b.js("['daire','teslim','is','konaklama','gider'].forEach(t=>geriGetir(DB.silinenler.filter(s=>s.tur===t)[0].id))")
+    esit(await b.js(say), ilk, 'geri gelen')
+    await b.esitle()
+    await a.esitle()
+    esit(await a.js(say), ilk, 'öbür telefonda geri gelen')
+    esit(await a.js("DB.silinenler.length"), 0, 'kalan silinen')
+
+
+@deneme('Yedekten yalnız eksikler ekleniyor, şimdiki kayıt ve bilerek silinen dokunulmuyor (Y4)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    yedek = json.loads(await a.js("JSON.stringify(temizVeri())"))
+    yedek['odemeler'].append(dict(yedek['odemeler'][0], id='eskikayit', donem='2025-05', tarih='2025-05-15'))
+    yedek['daireler'][0]['kira'] = 1
+    await a.js("odemeleriSil(o=>o.id===DB.odemeler[3].id);kaydet()")
+    await b.js("EYLEM['hizli-odendi']({dataset:{id:'d02'}})")
+    await b.esitle()
+    n = await a.js("DB.odemeler.length")
+    await a.pg.evaluate('t=>window.onImport(t)', json.dumps(yedek))
+    await tikla(a, 'yedek-ekle', '#sheet-body')
+    await a.esitle()
+    await b.esitle()
+    for t in (a, b):
+        esit(await t.js("[DB.odemeler.length,daireBul('d01').kira===1,DB.odemeler.some(o=>o.id==='eskikayit')]"), [n + 3, False, True], t.ad)
+
+
+@deneme('Yedekteki bozuk kimlik sayfaya kod olarak girmiyor (D10)')
+async def _(o):
+    t = await o.tel()
+    y = ornek()
+    y['daireler'][0]['id'] = '"><img src=x onerror=window.__c=1>'
+    for x in y['odemeler']:
+        if x['daireId'] == 'd01':
+            x['daireId'] = y['daireler'][0]['id']
+    await t.pg.evaluate('t=>window.onImport(t)', json.dumps(y))
+    await t.js("EYLEM['yedek-tam']();EYLEM['onay-evet']();S.tab='daireler';ciz()")
+    await t.bekle(200)
+    esit(await t.js("[!!window.__c,DB.daireler.every(d=>/^[\\w-]+$/.test(d.id)),DB.odemeler.every(o=>!!daireBul(o.daireId))]"), [False, True, True], 'kimlikler')
+
+
+@deneme('Parolalı yedek yalnız doğru parolayla açılıyor (O19)')
+async def _(o):
+    t = await o.tel()
+    await tikla_sayfa(t, 'yedek-parola')
+    await yaz(t, py_1='gizli12', py_2='gizli12')
+    await tikla(t, 'parola-yedek', '#sheet-body')
+    await t.pg.wait_for_function("window.__dosya")
+    d = await t.js("__dosya.c")
+    assert 'Kira' not in d and 'daireler' not in d and 'elifYedek' in d, d[:100]
+    await t.pg.evaluate('t=>window.onImport(t)', d)
+    await yaz(t, py_1='yanlış')
+    await tikla(t, 'parola-ac', '#sheet-body')
+    await t.bekle(900)
+    esit(await t.js("document.getElementById('sheet-title').innerText"), 'Parolalı yedek', 'yanlış parola')
+    await yaz(t, py_1='gizli12')
+    await tikla(t, 'parola-ac', '#sheet-body')
+    await t.pg.wait_for_function("document.getElementById('sheet-title').innerText==='Yedeği yükle'")
+
+
+@deneme('Değişiklik geçmişi kimin neyi değiştirdiğini gösteriyor (O8)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await b.js("daireBul('d01').telefon='0555';kiraDegistir(daireBul('d01'),13000,'2026-12');DB.giderler.push(degDamga({id:'g5',kat:'su',tutar:99,tarih:'2026-12-02'}));DB.ayarlar.saat=9;kaydet()")
+    await b.esitle()
+    await b.js("odemeleriSil(o=>o.id===DB.odemeler[0].id);kaydet()")
+    await b.esitle()
+    await a.js("gecmisSayfasi()")
+    await a.pg.wait_for_function("/13.000/.test(document.getElementById('sheet-body').innerText)")
+    m = (await a.js("document.getElementById('sheet-body').innerText")).replace('\xa0', ' ')
+    for x in ('Kira: 10.000 ₺ → 13.000 ₺', 'Gider · 99 ₺', 'Bildirim saati: 10 → 9', 'Kayıt silindi', 'Kayıt eklendi'):
+        assert x in m, (x, m)
+    await a.js("DEGISIM['dg-daire']({value:'d02'})")
+    assert 'Kira:' not in await a.js("document.getElementById('sheet-body').innerText"), 'daire seçimi'
+
+
+@deneme('Haftalık kopya bir kez alınıyor ve geri açılıyor, eskisi siliniyor (N26)')
+async def _(o):
+    v = ornek()
+    for i in (0, 1):
+        v['daireler'][i]['kiraciNot'] = 'emoji 🙂 “tırnak” ' + 'ş' * 350000
+    srv, a, b = await o.ikili(v)
+    srv.kol.setdefault('yedek', {})['2026-09-24-0'] = dict(json='x', silindi=False, kim='a@x', zaman='2026-09-24T00:00:00Z', ut='2026-09-24T00:00:00Z', surum=1, gizli=False)
+    for t in (a, b):
+        await t.js("delete DB._hafta")
+        await t.esitle()
+        await t.bekle(150)
+    esit(sorted(srv.kol['yedek']), ['2026-12-17-0', '2026-12-17-1', '2026-12-17-2'], 'kopya parçaları')
+    esit({d['kim'] for d in srv.kol['yedek'].values()}, {'a@x'}, 'kopyayı alan')
+    await b.js("haftalikSayfasi()")
+    await b.pg.wait_for_selector('#sheet-body [data-act=hk-ac]')
+    await tikla(b, 'hk-ac', '#sheet-body')
+    await b.pg.wait_for_selector('#sheet-body [data-act=yedek-tam]')
+    esit(await b.js("YIGIN[YIGIN.length-1].yedek.daireler[0].kiraciNot===daireBul('d01').kiraciNot"), True, 'metin')
+
+
+@deneme('Eksik alanlı kayıtlarla bütün sayfalar açılıyor (O14)')
+async def _(o):
+    from ekran import SAYFALAR, SEKMELER
+    from veri import apartman
+    R = random.Random(5)
+    for tur in range(3):
+        v = apartman()
+        for kol in ('daireler', 'odemeler', 'notlar', 'giderler', 'konaklamalar'):
+            for x in v[kol]:
+                k = R.choice([k for k in x if k not in ('id', 'no')])
+                if R.random() < .5:
+                    x.pop(k)
+                else:
+                    x[k] = None
+        t = await o.tel(v)
+        await t.js("window.id='d02';window.bos='d04'")
+        for s in SEKMELER:
+            await t.js("YIGIN=[];sayfaCiz();S.tab='%s';ciz()" % s)
+        for _, k in SAYFALAR:
+            await t.js("YIGIN=[];sayfaCiz();(()=>{%s})()" % k)
+        await t.bekle(50)
+
+
+@deneme('Çık ve sil bu telefonu boşaltıyor, ortak kayıt duruyor (O19)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    n = len(srv.canli('odemeler'))
+    await a.js("EYLEM['senk-sil']();EYLEM['onay-evet']()")
+    await a.bekle(1800)
+    esit(await a.js("[DB.daireler.length,DB.odemeler.length,!!DB._oturum]"), [0, 0, False], 'bu telefon')
+    esit([len(srv.canli('odemeler')), await b.js("DB.odemeler.length")], [n, n], 'ortak kayıt')
+    esit(await a.giris('a@x'), 'cekildi', 'yeniden giriş')
+    esit(await a.js("DB.odemeler.length"), n, 'yeniden gelen')
+
+
 # ---------- Eşitleme ----------
 @deneme('Ödeme öbür telefona geçiyor')
 async def _(o):
@@ -790,7 +949,7 @@ async def _(o):
     await a.esitle()
     await b.esitle()
     await a.pg.evaluate('t=>window.onImport(t)', yedek)
-    await a.js("EYLEM['onay-evet']()")
+    await a.js("EYLEM['yedek-tam']();EYLEM['onay-evet']()")
     await a.bekle(600)
     for _ in range(2):
         await b.esitle()
@@ -967,7 +1126,7 @@ async def _(o):
     await b.esitle()
     a.cevrimdisi = True
     await a.pg.evaluate('t=>window.onImport(t)', json.dumps(yedek))
-    await a.js("EYLEM['onay-evet']()")
+    await a.js("EYLEM['yedek-tam']();EYLEM['onay-evet']()")
     await a.bekle(300)
     await a.git(YENI)
     a.cevrimdisi = False

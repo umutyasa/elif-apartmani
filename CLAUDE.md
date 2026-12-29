@@ -53,6 +53,10 @@ Kiracı verisi bu depoda YOKTUR ve konmamalıdır (depo herkese açık). Veri ge
 - Yarım form: `formHazirla/formOku/formYaz/taslakSakla` her kaydet düğmeli sayfada kendiliğinden çalışır (alanların `id`si olmalı); kayıt `kaydet()` ile olursa taslak silinir. Güncelleme sonrası kısa not `SURUM_NOTU` (yeni sürümde `id` ve satırlar değiştirilir).
 - Dışa aktarma `csvPaylas(satirlar, ad)` ile (Türkçe Excel: `;` ve ondalık virgül). Uzun listeler parça parça açılır.
 
+- Silme: her kayıt türü `silinenEkle(tur, kayit, daireId)` ile Silinenler'e gider, `geriGetir` geri koyar (30 gün). Yeni silme yolu eklenirse bu çağrı unutulmaz.
+- Yan bölümler (Firestore `gecmis`, `yedek`): değişiklik geçmişi (`gunlukEkle/gunlukGonder`, alan adları `ALAN_ADI`) ve haftalık kopya (`haftalikKopya`, 330.000 harflik parçalar, 12 hafta). Telefonlara inmez, `arkaIsler` ile asıl eşitlemeden sonra yazılır; yazılamaması eşitlemeyi durdurmaz.
+- Yedek yükleme `W.onImport` → `yedekSecSayfasi` (eksikleri ekle / tamamen değiştir); dosyadan gelen kimlikler `kimlikTemizle`den geçer. Sayfa hatası `guvenliCiz` ile kart olur, `hataYaz` saklar (denemelerde hata sayılır).
+
 ## Kullanıcı tercihleri
 - Kopyalanacak her şey (bağlantı, metin, numara) mesajda kod bloğu içinde verilir.
 - Elektrik abone no zorunlu değil; telefonun yanında kopyalama düğmesi yok; toplu onay yok.
