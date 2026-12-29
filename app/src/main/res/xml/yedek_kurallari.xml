@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Telefonun bulut yedeği (Android 12+): giriş anahtarı ve indirilen ekranlar girmez; yeni telefonda yeniden giriş yapılır -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="oturum.json" />
+        <exclude domain="file" path="bozuk.json" />
+        <exclude domain="file" path="web" />
+        <exclude domain="file" path="web_onceki" />
+        <exclude domain="file" path="web_yeni" />
+        <exclude domain="sharedpref" path="guncelleme.xml" />
+        <exclude domain="root" path="app_webview" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="oturum.json" />
+        <exclude domain="file" path="bozuk.json" />
+        <exclude domain="file" path="web" />
+        <exclude domain="file" path="web_onceki" />
+        <exclude domain="file" path="web_yeni" />
+        <exclude domain="sharedpref" path="guncelleme.xml" />
+        <exclude domain="root" path="app_webview" />
+    </device-transfer>
+</data-extraction-rules>

@@ -727,7 +727,7 @@ async def _(o):
     await tikla_sayfa(t, 'yedek-parola')
     await yaz(t, py_1='gizli12', py_2='gizli12')
     await tikla(t, 'parola-yedek', '#sheet-body')
-    await t.pg.wait_for_function("window.__dosya")
+    await t.kadar("window.__dosya")
     d = await t.js("__dosya.c")
     assert 'Kira' not in d and 'daireler' not in d and 'elifYedek' in d, d[:100]
     await t.pg.evaluate('t=>window.onImport(t)', d)
@@ -737,7 +737,7 @@ async def _(o):
     esit(await t.js("document.getElementById('sheet-title').innerText"), 'Parolalı yedek', 'yanlış parola')
     await yaz(t, py_1='gizli12')
     await tikla(t, 'parola-ac', '#sheet-body')
-    await t.pg.wait_for_function("document.getElementById('sheet-title').innerText==='Yedeği yükle'")
+    await t.kadar("document.getElementById('sheet-title').innerText==='Yedeği yükle'")
 
 
 @deneme('Değişiklik geçmişi kimin neyi değiştirdiğini gösteriyor (O8)')
@@ -748,7 +748,7 @@ async def _(o):
     await b.js("odemeleriSil(o=>o.id===DB.odemeler[0].id);kaydet()")
     await b.esitle()
     await a.js("gecmisSayfasi()")
-    await a.pg.wait_for_function("/13.000/.test(document.getElementById('sheet-body').innerText)")
+    await a.kadar("/13.000/.test(document.getElementById('sheet-body').innerText)")
     m = (await a.js("document.getElementById('sheet-body').innerText")).replace('\xa0', ' ')
     for x in ('Kira: 10.000 ₺ → 13.000 ₺', 'Gider · 99 ₺', 'Bildirim saati: 10 → 9', 'Kayıt silindi', 'Kayıt eklendi'):
         assert x in m, (x, m)
@@ -809,6 +809,72 @@ async def _(o):
     esit([len(srv.canli('odemeler')), await b.js("DB.odemeler.length")], [n, n], 'ortak kayıt')
     esit(await a.giris('a@x'), 'cekildi', 'yeniden giriş')
     esit(await a.js("DB.odemeler.length"), n, 'yeniden gelen')
+
+
+# ---------- Telefon tarafıyla birlikte ----------
+@deneme('Giriş anahtarı kayıtlardan ayrı dosyada, açılışta ve eski sürüme dönünce oturum açık kalıyor (O19)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    ayri = "[localStorage.__data.includes('refreshToken'),(localStorage.__oturum||'').includes('refreshToken'),!!DB._oturum]"
+    esit(await a.js(ayri), [False, True, True], 'girişten sonra')
+    await a.git(YENI)
+    esit(await a.js(ayri), [False, True, True], 'yeniden açınca')
+    esit(await a.esitle(), 'tamam', 'eşitleme')
+    # Önceki sürümden gelen kayıt dosyası: anahtar içinde
+    await a.js("localStorage.__data=JSON.stringify(DB);localStorage.removeItem('__oturum')")
+    await a.git(YENI)
+    esit(await a.js(ayri), [False, True, True], 'önceki sürümden geçiş')
+    if ESKI:
+        await a.git(ESKI)
+        esit(await a.js("!!DB._oturum"), True, 'eski sürümde oturum')
+    await a.git(YENI)
+    await a.js("cikisYap()")
+    esit(await a.js(ayri), [False, False, False], 'çıkıştan sonra')
+
+
+@deneme('Yer dolunca ve dosya bozulunca kullanıcı haber alıyor (N6, O13)')
+async def _(o):
+    t = await o.tel()
+    await t.js("window.__yerYok=1;kaydet()")
+    assert 'boş yer kalmadı' in await t.js("document.getElementById('toast').innerText")
+    await t.js("window.__yerYok=0;window.__kurtar='onceki';acilisHaberi()")
+    esit(await t.js("document.getElementById('sheet-title').innerText"), 'Kayıtlar kurtarıldı', 'bilgi')
+
+
+@deneme('Ekransız eşitleme öbür telefonun kaydını alıp bildirimi yeniliyor (Y5)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await b.js("EYLEM['hizli-odendi']({dataset:{id:'d01'}})")
+    await b.esitle()
+    await a.pg.add_init_script("window.Android.arkaPlan=()=>true;window.Android.arkaBitti=(t)=>{window.__arka=[t,!!window.__acildi]}")
+    await a.git(YENI)
+    await a.kadar("window.__arka")
+    esit(await a.js("window.__arka"), [True, False], 'arka plan sonucu')
+    esit(await a.js("kiraDurum(daireBul('d01'),'2026-12').kod"), 'odendi', 'alınan ödeme')
+    esit(await a.js("JSON.parse(localStorage.__data).odemeler.length===DB.odemeler.length&&JSON.parse(__hat).items.length>0"), True, 'yazılan')
+
+
+@deneme('Fotoğrafın orta boy kopyası öbür telefona bakınca iniyor, silinince gidiyor (O11)')
+async def _(o):
+    srv, a, b = await o.ikili()
+    await a.js("""(()=>{var c=document.createElement('canvas');c.width=1600;c.height=1200;var x=c.getContext('2d');for(var i=0;i<300;i++){x.fillStyle='hsl('+i*7+',60%,50%)';x.fillRect(i*5,i*3,90,90)}
+      BR.fotoKaydet('f1.jpg',c.toDataURL('image/jpeg',.82).split(',')[1]);DB.notlar.push({id:'n1',daireId:'d02',metin:'musluk',durum:'bekliyor',tarih:'2026-12-01',fotolar:[{ad:'f1.jpg',k:'',t:'2026-12-01'}]});kaydet()})()""")
+    await a.esitle()
+    await a.bekle(400)
+    assert 20000 < len(srv.kol['fotolar']['f1.jpg']['json']) < 900000, 'gönderilen boy'
+    await b.esitle()
+    esit(await b.js("BR.fotoVar('f1.jpg')"), False, 'bakmadan önce')
+    await b.js("fotoGoster(DB.notlar[0].fotolar,0,'')")
+    await b.kadar("BR.fotoVar('f1.jpg')")
+    await b.kadar("!document.getElementById('fp-not')")
+    n = srv.istekler
+    await b.esitle()
+    await b.bekle(200)
+    esit(len([1 for d in srv.kol['fotolar'].values() if d['kim'] == 'b@x']), 0, 'inen fotoğraf geri gönderilmez')
+    await b.js("fotoYokEt('f1.jpg');DB.notlar[0].fotolar=[];kaydet()")
+    await b.esitle()
+    await b.bekle(300)
+    esit(srv.kol['fotolar'], {}, 'silinen kopya')
 
 
 # ---------- Eşitleme ----------
@@ -1069,7 +1135,7 @@ async def _(o):
     c = await Telefon('C', srv).ac(o.t, v, bas=srv.bas)
     o.acik.append(c)
     await c.js("S.tab='ayarlar';ciz();document.getElementById('g-email').value='c@x';document.getElementById('g-sifre').value='x';document.querySelector('[data-act=senk-giris]').click()")
-    await c.pg.wait_for_function("document.getElementById('senk-govde')")
+    await c.kadar("document.getElementById('senk-govde')")
     esit(await c.js("[DB._ek.n,DB.odemeler.length,DB.konaklamalar.length,DB.daireler.map(d=>d.id).join()]"), [2, 110, 0, 'd01,d02,d03,d04,d05'], 'girişten sonra')
     metin = await c.js("document.getElementById('sheet-body').innerText")
     assert 'Daire 3 · Aralık 2026 kirası' in metin and 'Yeni Misafir' in metin, metin[:300]

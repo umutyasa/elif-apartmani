@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * Otomatik yedek:
- *  - Her gün uygulamanın kendi klasörüne bir kopya (son 7 gün saklanır).
+ *  - Uygulamanın kendi klasörüne her gün iki kopya: günün ilki (üstüne yazılmaz) ve en son hali. Son 14 gün saklanır.
  *  - Kullanıcı bir klasör seçtiyse her gün o klasöre de bir dosya (son 30 gün saklanır).
  */
 final class AutoBackup {
@@ -74,8 +74,55 @@ final class AutoBackup {
 
     /** Günde bir kez yedek alır; force=true ise bugün alınmış olsa da yeniler. */
     static synchronized void run(Context c, boolean force) {
-        String data = Storage.read(c, "data.json");
+        String data = temiz(c);
         if (data.isEmpty()) return;
+        String bugun = Reminders.today();
+
+        // 1) Uygulamanın kendi klasörü: günün ilk kopyası durur, sonrakiler "-son" dosyasını yeniler
+        boolean ilkVar = new File(c.getFilesDir(), "yedek-" + bugun + ".json").exists();
+        if (force || !ilkVar) {
+            if (Storage.write(c, "yedek-" + bugun + (ilkVar ? "-son" : "") + ".json", data)) {
+                pruneInternal(c, 14);
+                sp(c).edit().putString("ic_son", bugun).apply();
+            }
+        }
+        klasoreYaz(c, data, bugun, force);
+    }
+
+    /** Kayıtların tamamı değiştirilmeden önceki hal; o günün öbür kopyalarından ayrı durur. */
+    static synchronized boolean nokta(Context c) {
+        String data = temiz(c);
+        java.util.Calendar t = java.util.Calendar.getInstance();
+        return !data.isEmpty() && Storage.write(c, String.format(java.util.Locale.US, "yedek-%s-once-%02d%02d%02d.json", Reminders.today(),
+                t.get(java.util.Calendar.HOUR_OF_DAY), t.get(java.util.Calendar.MINUTE), t.get(java.util.Calendar.SECOND)), data);
+    }
+
+    /** Telefonun kendi klasöründeki yedekler, en yeni başta. */
+    static File[] icYedekler(Context c) {
+        File[] fs = c.getFilesDir().listFiles((dir, n) -> n.matches("yedek-\\d{4}-\\d{2}-\\d{2}(-son|-once-\\d{6})?\\.json"));
+        if (fs == null) return new File[0];
+        Arrays.sort(fs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        return fs;
+    }
+
+    static String liste(Context c) {
+        org.json.JSONArray l = new org.json.JSONArray();
+        try {
+            for (File f : icYedekler(c)) l.put(new JSONObject().put("ad", f.getName()).put("boy", f.length()).put("zaman", f.lastModified()));
+        } catch (Exception ignored) {
+        }
+        return l.toString();
+    }
+
+    static String oku(Context c, String ad) {
+        for (File f : icYedekler(c)) if (f.getName().equals(ad)) return Storage.read(c, ad);
+        return "";
+    }
+
+    /** Kayıtların yedeğe konacak hali. */
+    private static String temiz(Context c) {
+        String data = Storage.read(c, Storage.VERI);
+        if (data.isEmpty()) return "";
         // Giriş bilgileri ve eşitleme izleri ("_" ile başlayan alanlar) yedeğe konmaz
         try {
             JSONObject o = new JSONObject(data);
@@ -86,18 +133,15 @@ final class AutoBackup {
                 if (k.startsWith("_")) sil.add(k);
             }
             for (String k : sil) o.remove(k);
-            data = o.toString();
-        } catch (Exception ignored) {
+            // Boş kayıt (çıkışta silinmiş telefon) yedeklenmez, dolu yedeklerin yerini almaz
+            org.json.JSONArray da = o.optJSONArray("daireler");
+            return da == null || da.length() == 0 ? "" : o.toString();
+        } catch (Exception e) {
+            return "";
         }
-        String bugun = Reminders.today();
+    }
 
-        // 1) Uygulamanın kendi klasörüne günlük kopya
-        if (force || !bugun.equals(sp(c).getString("ic_son", ""))) {
-            Storage.write(c, "yedek-" + bugun + ".json", data);
-            pruneInternal(c, 7);
-            sp(c).edit().putString("ic_son", bugun).apply();
-        }
-
+    private static void klasoreYaz(Context c, String data, String bugun, boolean force) {
         // 2) Kullanıcının seçtiği klasöre günlük dosya
         String k = sp(c).getString("klasor", null);
         if (k == null) return;
@@ -108,10 +152,17 @@ final class AutoBackup {
             String rootId = DocumentsContract.getTreeDocumentId(tree);
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, rootId);
             String name = PREFIX + bugun + ".json";
+            int yeniBoy = data.getBytes(StandardCharsets.UTF_8).length;
+            // Bugünkü dosya belirgin biçimde daha doluysa üstüne yazılmaz, yanına ayrı dosya konur
 
             List<String[]> files = list(cr, tree, rootId);
             Uri target = null;
             for (String[] f : files) {
+                if (!name.equals(f[1])) continue;
+                if (Long.parseLong(f[2]) > yeniBoy * 1.4) name = PREFIX + bugun + "-kucuk.json";
+                else target = DocumentsContract.buildDocumentUriUsingTree(tree, f[0]);
+            }
+            if (target == null) for (String[] f : files) {
                 if (name.equals(f[1])) target = DocumentsContract.buildDocumentUriUsingTree(tree, f[0]);
             }
             if (target == null) target = DocumentsContract.createDocument(cr, parent, "application/json", name);
@@ -143,19 +194,24 @@ final class AutoBackup {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId);
         try (Cursor cur = cr.query(children, new String[]{
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
             if (cur != null) {
-                while (cur.moveToNext()) out.add(new String[]{cur.getString(0), cur.getString(1)});
+                while (cur.moveToNext()) out.add(new String[]{cur.getString(0), cur.getString(1), String.valueOf(cur.getLong(2))});
             }
         } catch (Exception ignored) {
         }
         return out;
     }
 
+    /** Son "keep" günün yedekleri kalır. */
     private static void pruneInternal(Context c, int keep) {
-        File[] fs = c.getFilesDir().listFiles((dir, n) -> n.startsWith("yedek-") && n.endsWith(".json"));
-        if (fs == null || fs.length <= keep) return;
-        Arrays.sort(fs, (a, b) -> a.getName().compareTo(b.getName()));
-        for (int i = 0; i < fs.length - keep; i++) fs[i].delete();
+        java.util.TreeSet<String> gunler = new java.util.TreeSet<>();
+        File[] fs = icYedekler(c);
+        for (File f : fs) gunler.add(f.getName().substring(6, 16));
+        while (gunler.size() > keep) {
+            String g = gunler.pollFirst();
+            for (File f : fs) if (f.getName().startsWith("yedek-" + g)) f.delete();
+        }
     }
 }

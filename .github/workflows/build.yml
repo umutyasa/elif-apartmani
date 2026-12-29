@@ -1,6 +1,7 @@
 name: APK derle
 
 # Sıra: denemeler → hepsi geçerse APK ve ekran dosyaları → yeni sürüm. Bir deneme kalırsa sürüm çıkmaz.
+# Prova: "deneme" adlı ön sürüm yenilenir; yalnız Ayarlar'da deneme sürümlerini açan telefona gider.
 # Yalnız belge ya da deneme dosyası değişince denemeler çalışır, sürüm çıkmaz. deneme/... dallarında hiç sürüm çıkmaz.
 # Geri dönüş: Actions → "APK derle" → Run workflow → "geri" kutusuna eski sürüm numarası. O sürümün kodu yeni numarayla yayınlanır.
 on:
@@ -13,7 +14,7 @@ on:
         required: false
         default: ''
       prova:
-        description: 'Prova: telefonlara gitmeyen ön sürüm'
+        description: 'Prova: yalnız deneme sürümlerini açan telefona gider'
         type: boolean
         default: false
 
@@ -96,7 +97,13 @@ jobs:
 
       - name: Ekran sürümünü yaz
         run: |
-          printf '{"surum": %s, "native": %s}\n' "$GITHUB_RUN_NUMBER" "$(cat native_api.txt)" > app/src/main/assets/web.json
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          d = pathlib.Path('app/src/main/assets')
+          # Özetler: telefon indirdiği dosyanın eksiksiz geldiğini bununla denetler
+          ozet = {f: hashlib.sha256((d / f).read_bytes()).hexdigest() for f in ('index.html', 'app.js', 'app.css', 'senk.js')}
+          (d / 'web.json').write_text(json.dumps({'surum': int(os.environ['GITHUB_RUN_NUMBER']), 'native': int(open('native_api.txt').read()), 'ozet': ozet}) + '\n')
+          PY
           cat app/src/main/assets/web.json
 
       - name: APK derle
@@ -108,7 +115,7 @@ jobs:
       - name: Sürüm yayınla
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          tag_name: ${{ inputs.prova && 'prova-' || 'v' }}${{ github.run_number }}
+          tag_name: ${{ inputs.prova && 'deneme' || format('v{0}', github.run_number) }}
           name: ${{ inputs.prova && 'Prova' || 'Sürüm' }} 1.0.${{ github.run_number }}
           body: ${{ inputs.geri && format('{0}. sürümün kodu yeniden yayınlandı', inputs.geri) || github.event.head_commit.message }}
           prerelease: ${{ inputs.prova || false }}

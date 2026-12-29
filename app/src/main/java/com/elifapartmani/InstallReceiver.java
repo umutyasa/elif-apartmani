@@ -8,8 +8,15 @@ import android.widget.Toast;
 
 /** Kurulum oturumunun sonucunu alır; onay gerekiyorsa sistemin kurulum ekranını açar. */
 public class InstallReceiver extends BroadcastReceiver {
+    static final String PAYLASILDI = "com.elifapartmani.PAYLASILDI";
+
     @Override
     public void onReceive(Context context, Intent intent) {
+        // Paylaşma penceresinde bir uygulama seçildi (pencere yalnız açılıp kapatıldıysa buraya gelinmez)
+        if (PAYLASILDI.equals(intent.getAction())) {
+            MainActivity.sayfadaCalistir("window.onShareChosen && window.onShareChosen()");
+            return;
+        }
         int durum = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (durum == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent onay = intent.getParcelableExtra(Intent.EXTRA_INTENT);

@@ -9,6 +9,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String a = intent == null ? null : intent.getAction();
+        ArkaPlan.kur(context.getApplicationContext());
         if (Reminders.ACTION_DAILY.equals(a)) {
             Reminders.runCheck(context);
             Reminders.scheduleDaily(context);
