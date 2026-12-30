@@ -1035,6 +1035,7 @@ function senkDurumuGoster() {
     if (h) { b.className = 'senk-isaret s-' + h.kod; b.innerHTML = ikon(h.ik); b.setAttribute('aria-label', 'Ortak kayıt: ' + h.baslik); }
   }
   if ((el = document.getElementById('senk-durum'))) el.innerHTML = senkDurumHtml();
+  if ((el = document.getElementById('ay-senk'))) { var hs = senkHal(); el.textContent = hs ? hs.baslik : ''; }
   if ((el = document.getElementById('senk-govde'))) el.innerHTML = resimli(senkSayfaHtml());
 }
 var ALAN_ADI = { kira: 'Kira', telefon: 'Telefon', kiraci: 'Kiracı adı', girisTarihi: 'Giriş tarihi', baslangic: 'Başlangıç ayı', odemeGunu: 'Ödeme günü', petek: 'Petek sayısı', elkAbone: 'Elektrik abone no', suAbone: 'Su abone no',
@@ -1130,7 +1131,7 @@ Object.assign(EYLEM, {
   'senk-simdi': function () {
     SENK.hatali = {}; toast('Eşitleniyor…');
     kilitle(function () { return senkAcik() ? null : Promise.reject(senkHata('Giriş yapılmamış', 'oturum')); }).then(function () { return esitle('elle'); }).then(function () {
-      toast(SENK.hata || (Object.keys(SENK.hatali).length ? 'Gönderilemeyen kayıt var' : 'Eşitlendi')); if (!YIGIN.length) ciz();
+      toast(SENK.hata || (Object.keys(SENK.hatali).length ? 'Gönderilemeyen kayıt var' : 'Eşitlendi')); if (!YIGIN.length || ustAyar()) ciz();
     }, function (e) { toast(e.message); });
   },
   'ek-ekle': function () { var n = DB._ek ? DB._ek.n : 0; ekKayitlariEkle(); yenile(); toast(n + ' kayıt ortak kayda eklendi'); },

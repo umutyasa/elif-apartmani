@@ -359,16 +359,16 @@ async def _(o):
 @deneme('Aidat değişince kaç ayın etkilendiği önceden söyleniyor')
 async def _(o):
     t = await o.tel()
-    await t.js("S.tab='ayarlar';ciz()")
+    await t.js("S.tab='ayarlar';ciz();ayarSayfasi('aidat')")
     await yaz(t, ad_kis='1.600', ad_duz=True)
-    await tikla(t, 'aidat-kaydet', '#main')
+    await tikla(t, 'aidat-kaydet', '#sheet-body')
     u = await uyari(t)
     # 5 daire × (Ocak, Şubat, Mart, Nisan, Ekim, Kasım) ödenmişti; Aralık zaten borçluydu
     assert '5 daire' in u and '30 ay' in u and '9.000' in u, u
     esit(await t.js("DB.ayarlar.aidat.kis"), 1300, 'onaydan önce')
-    await yine(t, 'aidat-kaydet', '#main')
+    await yine(t, 'aidat-kaydet', '#sheet-body')
     esit(await t.js("DB.ayarlar.aidat.kis"), 1600, 'onaydan sonra')
-    await tikla(t, 'aidat-kaydet', '#main')
+    await tikla(t, 'aidat-kaydet', '#sheet-body')
     esit(await uyari(t), '', 'değişiklik yokken uyarı')
 
 
@@ -470,20 +470,20 @@ async def _(o):
 @deneme('Aidat seçilen aydan değişiyor, önceki aylar eski tutarda kalıyor (Y6)')
 async def _(o):
     t = await o.tel()
-    await t.js("S.tab='ayarlar';ciz()")
+    await t.js("S.tab='ayarlar';ciz();ayarSayfasi('aidat')")
     await yaz(t, ad_kis='1.600', ad_yaz='400', ad_ay='2027-01')
-    await tikla(t, 'aidat-kaydet', '#main')
+    await tikla(t, 'aidat-kaydet', '#sheet-body')
     esit(await uyari(t), '', 'geçmişi etkilemeyen değişiklikte uyarı')
     esit(await t.js("['2026-07','2026-12','2027-01','2027-06'].map(a=>aidatTutar(daireBul('d01'),a))"), [300, 1300, 1600, 400], 'aylara göre aidat')
     await yaz(t, ad_kis='1.700', ad_ay='2026-11')
-    await tikla(t, 'aidat-kaydet', '#main')
+    await tikla(t, 'aidat-kaydet', '#sheet-body')
     assert 'ödenmiş 5 ay' in await uyari(t), 'ödenmiş Kasım uyarısı: ' + await uyari(t)
-    await yine(t, 'aidat-kaydet', '#main')
+    await yine(t, 'aidat-kaydet', '#sheet-body')
     esit(await t.js("['2026-10','2026-11','2027-01'].map(a=>aidatTutar(daireBul('d01'),a))"), [1300, 1700, 1700], 'daha erken aydan başlatınca')
     await yaz(t, ad_kis='1.800', ad_duz=True)
-    await tikla(t, 'aidat-kaydet', '#main')
+    await tikla(t, 'aidat-kaydet', '#sheet-body')
     if await uyari(t):
-        await yine(t, 'aidat-kaydet', '#main')
+        await yine(t, 'aidat-kaydet', '#sheet-body')
     esit(await t.js("['2026-10','2026-11'].map(a=>aidatTutar(daireBul('d01'),a))"), [1300, 1800], 'düzeltme yalnız son dönemi düzeltir')
 
 
@@ -655,6 +655,41 @@ async def _(o):
     await tikla(t, 'not-tamam', '#main')
     await t.git(YENI)
     esit(await t.js("!!document.querySelector('[data-act=not-tamam]')"), False, 'ikinci açılışta not')
+
+
+@deneme('Ayın toplamı Özet’te kaydırmadan görünüyor, geciken hemen altında (O3)')
+async def _(o):
+    from veri import apartman
+    t = await o.tel(apartman())
+    await t.js("S.tab='ozet';ciz()")
+    r = await t.js("(()=>{var k=[...document.querySelectorAll('#main .card')],i=k.findIndex(e=>e.matches('.ay-toplam')),b=document.querySelector('.ay-toplam .counts').getBoundingClientRect();return [i,b.bottom<document.getElementById('tabs').getBoundingClientRect().top,k.findIndex(e=>/geciken/i.test(e.innerText))<k.findIndex(e=>e.querySelector('.takvim')||e.matches('.takvim'))]})()")
+    esit(r, [1, True, True], 'sıra ve görünürlük')
+
+
+@deneme('Ayarlar gruplu: her satır açılıyor, değişiklik sayfayı kapatmadan görünüyor, + düğmesi kaydırırken çekiliyor (N18, N19, D2)')
+async def _(o):
+    from veri import apartman
+    srv, t, b = await o.ikili(apartman())
+    await t.js("S.tab='ayarlar';ciz()")
+    n = await t.js("document.querySelectorAll('#main .ay-sat').length")
+    assert n >= 11, n
+    for i in range(n):
+        await t.js("YIGIN=[];sayfaCiz();S.tab='ayarlar';ciz();document.querySelectorAll('#main .ay-sat')[%d].click()" % i)
+        esit(await t.js("[document.getElementById('sheet').hidden,document.getElementById('sheet-body').innerText.length>40]"), [False, True], 'satır %d' % i)
+    for act in ('oto-klasor', 'drive-yedekle', 'yedek-al', 'yedek-parola', 'yedek-liste', 'hk-liste', 'drive-yukle', 'yedek-yukle', 'metin-ac', 'csv'):
+        await t.js("YIGIN=[];sayfaCiz();ayarSayfasi('yedek')")
+        esit(await t.js("!!document.querySelector('#sheet-body [data-act=%s]')" % act), True, act)
+    await t.js("YIGIN=[];sayfaCiz();ayarSayfasi('hatirlatma');document.querySelector('#sheet-body [data-act=hatirlat-gun][data-v=\"7\"]').click()")
+    esit(await t.js("[YIGIN.length,document.querySelector('#sheet-body [data-act=hatirlat-gun][data-v=\"7\"]').classList.contains('on')]"), [1, True], 'hatırlatma günü')
+    await t.js("var e=document.getElementById('a-saat');e.value='9';e.dispatchEvent(new Event('change',{bubbles:true}))")
+    await tikla(t, 'sheet-geri', '#sheet')
+    assert '09:00' in await t.js("document.getElementById('main').innerText"), 'listedeki saat'
+    await t.js("S.tab='daireler';ciz();window.scrollTo(0,600)")
+    await t.bekle(350)
+    esit(await t.js("getComputedStyle(document.getElementById('fab')).opacity"), '0', 'aşağı kaydırınca')
+    await t.js("window.scrollTo(0,500)")
+    await t.bekle(350)
+    esit(await t.js("getComputedStyle(document.getElementById('fab')).opacity"), '1', 'yukarı kaydırınca')
 
 
 # ---------- Yedek ve geri getirme ----------
@@ -1134,7 +1169,7 @@ async def _(o):
     v['konaklamalar'] = [konaklama('kx', '2026-12-18', ad='Yeni Misafir')]
     c = await Telefon('C', srv).ac(o.t, v, bas=srv.bas)
     o.acik.append(c)
-    await c.js("S.tab='ayarlar';ciz();document.getElementById('g-email').value='c@x';document.getElementById('g-sifre').value='x';document.querySelector('[data-act=senk-giris]').click()")
+    await c.js("S.tab='ayarlar';ciz();ayarSayfasi('hesap');document.getElementById('g-email').value='c@x';document.getElementById('g-sifre').value='x';document.querySelector('[data-act=senk-giris]').click()")
     await c.kadar("document.getElementById('senk-govde')")
     esit(await c.js("[DB._ek.n,DB.odemeler.length,DB.konaklamalar.length,DB.daireler.map(d=>d.id).join()]"), [2, 110, 0, 'd01,d02,d03,d04,d05'], 'girişten sonra')
     metin = await c.js("document.getElementById('sheet-body').innerText")
@@ -1230,14 +1265,14 @@ async def _(o):
     await tikla(a, 'daire-kaydet', '#sheet-body')
     esit(await a.js("daireBul('d01').petek"), 3, 'bilerek eski değere dönülmesi')
     # Ayarlar'da yazı yazılırken gelen değişiklik
-    await a.js("YIGIN=[];sayfaCiz();S.tab='ayarlar';ciz();document.getElementById('ad-yaz').focus()")
+    await a.js("YIGIN=[];sayfaCiz();S.tab='ayarlar';ciz();ayarSayfasi('aidat');document.getElementById('ad-yaz').focus()")
     await b.js("DB.ayarlar.aidat.kis=1600;kaydet()")
     await b.esitle()
     await a.esitle()
     await yaz(a, ad_yaz='350')
-    await tikla(a, 'aidat-kaydet', '#main')
+    await tikla(a, 'aidat-kaydet', '#sheet-body')
     if await uyari(a):
-        await yine(a, 'aidat-kaydet', '#main')
+        await yine(a, 'aidat-kaydet', '#sheet-body')
     esit(await a.js("[DB.ayarlar.aidat.yaz,DB.ayarlar.aidat.kis]"), [350, 1600], 'aidat ayarı')
 
 

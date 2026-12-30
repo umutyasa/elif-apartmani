@@ -1091,3 +1091,9 @@ body.koyu .btn.ok, body.koyu .gb-kart .gb-eylem .btn.gb-odeme.gb-odeme { backgro
   .tabs button { flex-direction: row; justify-content: center; gap: 4px; padding: 3px 0; min-height: 44px; } .tabs svg { padding: 3px 6px; width: 20px; height: 20px; }
   .fab { height: 46px; bottom: 60px; } main { padding-bottom: 76px; } .sheet-head { padding-top: 6px; padding-bottom: 6px; }
 }
+
+/* Ayarlar listesi */
+.ay-sat .row-sub { white-space: normal; } .ay-sat .row-sub.uyar { color: var(--warn); font-weight: 600; }
+/* Aşağı kaydırırken “+” düğmesi çekilir, satırların üstünü kapatmaz; yukarı kaydırınca döner */
+.fab { transition: transform .24s var(--kivrim), opacity .18s; } .fab.gizli { transform: translateY(150%); opacity: 0; pointer-events: none; }
+body.turda .fab { transform: none; opacity: 1; }

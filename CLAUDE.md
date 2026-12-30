@@ -61,6 +61,9 @@ Kiracı verisi bu depoda YOKTUR ve konmamalıdır (depo herkese açık). Veri ge
 - Yan bölümler (Firestore `gecmis`, `yedek`): değişiklik geçmişi (`gunlukEkle/gunlukGonder`, alan adları `ALAN_ADI`) ve haftalık kopya (`haftalikKopya`, 330.000 harflik parçalar, 12 hafta). Telefonlara inmez, `arkaIsler` ile asıl eşitlemeden sonra yazılır; yazılamaması eşitlemeyi durdurmaz.
 - Yedek yükleme `W.onImport` → `yedekSecSayfasi` (eksikleri ekle / tamamen değiştir); dosyadan gelen kimlikler `kimlikTemizle`den geçer. Sayfa hatası `guvenliCiz` ile kart olur, `hataYaz` saklar (denemelerde hata sayılır).
 
+- Ayarlar: `vAyarlar` gruplu liste, her satır `ayarSayfasi(k)` (`AYAR_SAYFA`) açar; ayar sayfası açıkken `ciz()` onu da yeniler (`ustAyar`). Rehber'den açma `ayar:<k>`, öğreticide adımın `ay` alanı. Yeni ayar yeni kart olarak değil, uygun sayfaya eklenir; bütün yedek işleri `ayarYedek` içindedir.
+- Özet sırası: hızlı kayıt, ayın toplamı (`.ay-toplam`), gecikenler, 7 gün, çift kayıt, artış, depozito, eksik bilgi, takvim, kömür, arıza, rapor. Sağ alttaki düğme aşağı kaydırınca çekilir (`.fab.gizli`).
+
 ## Kullanıcı tercihleri
 - Kopyalanacak her şey (bağlantı, metin, numara) mesajda kod bloğu içinde verilir.
 - Elektrik abone no zorunlu değil; telefonun yanında kopyalama düğmesi yok; toplu onay yok.

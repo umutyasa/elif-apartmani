@@ -652,6 +652,7 @@ function ciz() {
   if (!DB.daireler.length && S.tab !== 'ayarlar') html = guvenliCiz(vKurulum, 'kurulum');
   else html = guvenliCiz({ ozet: vOzet, daireler: vDaireler, komur: vKomur, gecmis: vGecmis, gunluk: vGunluk, ayarlar: vAyarlar }[S.tab], S.tab);
   $('#main').innerHTML = resimli(html);
+  if ($('#fab').dataset.sekme !== S.tab) { $('#fab').dataset.sekme = S.tab; $('#fab').classList.remove('gizli'); }
   $('#fab').hidden = S.tab === 'ayarlar' || !DB.daireler.length;
   $('#fab').dataset.act = S.tab === 'gunluk' ? 'kon-yeni' : 'odeme-yeni';
   $('#fab').innerHTML = '<b>+</b><span> ' + (S.tab === 'gunluk' ? 'Konaklama' : 'Ödeme Gir') + '</span>';
@@ -661,6 +662,7 @@ function ciz() {
   bildirimRozeti();
   guncellemeBandi();
   if (typeof senkDurumuGoster === 'function') senkDurumuGoster();
+  if (ustAyar()) sayfaCiz();
 }
 
 function vKurulum() {
@@ -715,7 +717,7 @@ function ciftKarti() {
   }).join('');
 }
 /* Güncellemeden sonra bir kez görünen kısa not; yeni sürümde kimlik ve satırlar değiştirilir */
-var SURUM_NOTU = { id: '67', l: ['Uygulama kapalıyken de öbür telefonların kayıtları alınır, bildirimler güncel tutarla gelir.', 'Bildirim gelmiyorsa nedeni: Ayarlar → Bildirimler çalışıyor mu?', 'Silinen gider, konaklama, arıza, teslim ve daire Geçmiş → Silinenler’den geri gelir.', 'Kimin neyi değiştirdiği: üstteki bulut işareti → Değişiklik geçmişi.', 'Başka telefonda çekilen fotoğrafın büyük hali de açılır.'] };
+var SURUM_NOTU = { id: '75', l: ['Ayın toplamı Özet’in en üstünde; takvim aşağıda.', 'Ayarlar gruplara ayrıldı: satıra dokununca ayrıntısı açılır.', 'Bütün yedek işleri tek yerde: Ayarlar → Yedek al ve geri yükle.', 'Uygulama kapalıyken de öbür telefonların kayıtları alınır.', 'Bildirim gelmiyorsa nedeni: Ayarlar → Bildirimler çalışıyor mu?'] };
 function surumNotuKarti() {
   var g = ''; try { g = localStorage.getItem('elif-not') || ''; } catch (e) { return ''; }
   if (g === SURUM_NOTU.id || !DB.daireler.length) return '';
@@ -754,25 +756,8 @@ function vOzet() {
     .filter(function (x) { return x && x.g <= 45; }).sort(function (a, b) { return a.g - b.g; });
   var depYok = daireler().filter(function (d) { return depozitoDurumu(d) === 'alinmadi'; });
   var depBilinmez = DB.daireler.filter(function (d) { return !d.bos && !depozitoDurumu(d); }).length;
-  var h = komutKarti() + surumNotuKarti() + (typeof kisaKim === 'function' ? ciftKarti() : '') + '<div class="gelismis">' + takvimKarti() + '</div>' + (eksikler.length ? '<section class="card"><div class="card-head">' + baslik('bilgi', 'Eksik bilgi') +
-    '<button type="button" class="link" data-act="abonelikler">Tamamla</button></div>' +
-    '<p class="note warn">' + eksikler.join(', ') + ' girilmemiş.</p></section>' : '') +
-    (artislar.length ? '<section class="card">' + baslik('artis', 'Kira artışı yaklaşanlar') + '<div class="list">' + artislar.map(function (x) {
-      return satirSar(x.d, '<button type="button" class="row" data-act="artis-ac" data-id="' + x.d.id + '"><span class="no">' + esc(x.d.no) + '</span>' +
-        '<span class="row-main"><span class="row-title">' + esc(x.d.kiraci || 'Kiracı') + '</span><span class="row-sub">' + esc(tarihAdi(x.t, false)) + ' · ' +
-        (x.g < 0 ? '<span style="color:var(--bad)">' + kalanGunMetni(x.g) + '</span>' : kalanGunMetni(x.g)) + '</span>' +
-        '<span class="artis-tutar">' + TL(x.d.kira) + (oneriKira(x.d) ? ' <span class="ok-isaret">→</span> <b>' + TL(oneriKira(x.d)) + '</b>' : '') + '</span>' +
-        (artisBildirildiMi(x.d) ? '<span class="row-meta">Kiracıya bildirildi</span>' : '') + '</span></button>' + artisWaDugmesi(x.d));
-    }).join('') + '</div></section>' : '') +
-    (depYok.length || depBilinmez ? '<section class="card">' + baslik('kilit', 'Depozito') +
-      (depYok.length ? '<p class="note warn">' + depYok.length + ' dairenin depozitosu alınmadı.</p><div class="list">' + depYok.map(function (d) {
-        return satirSar(d, '<button type="button" class="row" data-act="daire-ac" data-id="' + d.id + '"><span class="no">' + esc(d.no) + '</span>' +
-          '<span class="row-main"><span class="row-title">' + esc(d.kiraci || 'Kiracı') + '</span><span class="row-sub">' + (d.girisTarihi ? 'Giriş ' + esc(tarihAdi(d.girisTarihi)) : 'Depozito bekleniyor') + '</span></span>' +
-          (+d.kira ? '<span class="row-end"><span class="amt">' + TL(d.kira) + '</span></span>' : '') + '</button>');
-      }).join('') + '</div>' : '') +
-      (depBilinmez ? '<p class="note">' + depBilinmez + ' dairenin depozito durumu girilmemiş.</p>' : '') + '</section>' : '') +
-    
-    '<section class="card">' +
+  var h = komutKarti() +
+    '<section class="card ay-toplam">' +
     baslik('para', esc(ayAdi(ay)) + ' kira + aidat') +
     '<div class="big">' + TL(od) + ' <small>/ ' + TL(bek) + '</small></div>' +
     '<div class="bar" role="img" aria-label="Yüzde ' + yuzde + ' toplandı"><i style="width:' + yuzde + '%"></i></div>' +
@@ -782,7 +767,7 @@ function vOzet() {
     (c.bekliyor ? '<span class="p-bekliyor"><b>' + c.bekliyor + '</b> bekliyor</span>' : '') +
     (c.yok ? '<span class="p-yok"><b>' + c.yok + '</b> boş</span>' : '') +
     (c.tanimsiz ? '<span class="p-tanimsiz"><b>' + c.tanimsiz + '</b> kira girilmemiş</span>' : '') + '</div>' +
-    cepheHtml(ay) + '</section>';
+    cepheHtml(ay) + '</section>' + surumNotuKarti();
 
   if (!geciken.length && !yaklasan.length) {
     h += '<section class="card ok-kart">' + ikon('onay', 'ok-ik') + '<div><b>Geciken ödeme yok</b><br><span class="muted">Önümüzdeki 7 günde ödeme günü gelen daire de yok.</span></div></section>';
@@ -820,6 +805,26 @@ function vOzet() {
   }
   h += '</section>';
   }
+
+  h += (typeof kisaKim === 'function' ? ciftKarti() : '') +
+    (artislar.length ? '<section class="card">' + baslik('artis', 'Kira artışı yaklaşanlar') + '<div class="list">' + artislar.map(function (x) {
+      return satirSar(x.d, '<button type="button" class="row" data-act="artis-ac" data-id="' + x.d.id + '"><span class="no">' + esc(x.d.no) + '</span>' +
+        '<span class="row-main"><span class="row-title">' + esc(x.d.kiraci || 'Kiracı') + '</span><span class="row-sub">' + esc(tarihAdi(x.t, false)) + ' · ' +
+        (x.g < 0 ? '<span style="color:var(--bad)">' + kalanGunMetni(x.g) + '</span>' : kalanGunMetni(x.g)) + '</span>' +
+        '<span class="artis-tutar">' + TL(x.d.kira) + (oneriKira(x.d) ? ' <span class="ok-isaret">→</span> <b>' + TL(oneriKira(x.d)) + '</b>' : '') + '</span>' +
+        (artisBildirildiMi(x.d) ? '<span class="row-meta">Kiracıya bildirildi</span>' : '') + '</span></button>' + artisWaDugmesi(x.d));
+    }).join('') + '</div></section>' : '') +
+    (depYok.length || depBilinmez ? '<section class="card">' + baslik('kilit', 'Depozito') +
+      (depYok.length ? '<p class="note warn">' + depYok.length + ' dairenin depozitosu alınmadı.</p><div class="list">' + depYok.map(function (d) {
+        return satirSar(d, '<button type="button" class="row" data-act="daire-ac" data-id="' + d.id + '"><span class="no">' + esc(d.no) + '</span>' +
+          '<span class="row-main"><span class="row-title">' + esc(d.kiraci || 'Kiracı') + '</span><span class="row-sub">' + (d.girisTarihi ? 'Giriş ' + esc(tarihAdi(d.girisTarihi)) : 'Depozito bekleniyor') + '</span></span>' +
+          (+d.kira ? '<span class="row-end"><span class="amt">' + TL(d.kira) + '</span></span>' : '') + '</button>');
+      }).join('') + '</div>' : '') +
+      (depBilinmez ? '<p class="note">' + depBilinmez + ' dairenin depozito durumu girilmemiş.</p>' : '') + '</section>' : '') +
+    (eksikler.length ? '<section class="card"><div class="card-head">' + baslik('bilgi', 'Eksik bilgi') +
+    '<button type="button" class="link" data-act="abonelikler">Tamamla</button></div>' +
+    '<p class="note warn">' + eksikler.join(', ') + ' girilmemiş.</p></section>' : '');
+  h += '<div class="gelismis">' + takvimKarti() + '</div>';
 
   var sz = sezonu(gun0), sez = komurSezonBul(sz);
   if (sez) {
@@ -1156,13 +1161,54 @@ function vGecmis() {
   return h;
 }
 
+/* Ayarlar: gruplu liste; her satır kendi sayfasını açar. Satırın altındaki yazı şimdiki durumu gösterir. */
 function vAyarlar() {
-  var A = DB.ayarlar, izin = BR && BR.notificationsAllowed ? BR.notificationsAllowed() : true;
-  var secenek = [[0, 'Ödeme günü'], [1, '1 gün önce'], [3, '3 gün önce'], [7, '7 gün önce'], [15, '15 gün önce']];
-  var h = '';
-  if (BR && BR.http) {
-    var ot = DB._oturum;
-    h += '<section class="card">' + baslik('bulut', 'Ortak kullanım') + '' + (ot
+  var A = DB.ayarlar, AD = A.aidat || {}, hal = typeof senkHal === 'function' ? senkHal() : null, oto = otoBilgi(), kilit = false;
+  try { kilit = !!(BR && BR.getLock && BR.getLock()); } catch (e) { kilit = false; }
+  function sat(act, v, ik, renk, ad, alt, uyar) {
+    return '<button type="button" class="row ay-sat" data-act="' + act + '" data-v="' + v + '"><span class="od-ik od-' + renk + '">' + ikon(ik) + '</span>' +
+      '<span class="row-main"><span class="row-title">' + ad + '</span><span class="row-sub' + (uyar ? ' uyar' : '') + '">' + alt + '</span></span><span class="bk-ok">›</span></button>';
+  }
+  function grup(b, l) { l = l.filter(Boolean); return l.length ? '<h3 class="bk-gun">' + b + '</h3><section class="card"><div class="list">' + l.join('') + '</div></section>' : ''; }
+  var sorun = saglikSorunu(), gun = yedekGunu(oto), sik = !A.gecikme ? 'gecikince hatırlatma yok' : +A.gecikmeSiklik > 1 ? 'gecikince ' + A.gecikmeSiklik + ' günde bir' : 'gecikince her gün';
+  return grup('Hesap', [BR && BR.http ? sat('ayar-ac', 'hesap', 'bulut', 'mavi', 'Ortak kullanım', DB._oturum ? esc(kisaKim(DB._oturum.email)) + ' · <span id="ay-senk">' + esc(hal ? hal.baslik : '') + '</span>' : DB._dustu ? 'Oturum kapandı, yeniden giriş yapın' : 'Giriş yapılmadı', !DB._oturum || hal && (hal.kod === 'hata' || hal.kod === 'dikkat')) : '']) +
+    grup('Apartman', [
+      sat('ayar-ac', 'aidat', 'para', 'yesil', 'Aidat', AD.yaz || AD.kis ? TL(AD.yaz) + ', kışın ' + TL(AD.kis) : 'Girilmemiş'),
+      sat('ayar-ac', 'artis', 'artis', 'mor', 'Kira artışı ve ilan', +A.tufe ? 'TÜFE %' + esc(String(A.tufe).replace('.', ',')) : 'TÜFE oranı, ilan telefonu'),
+      sat('daire-yeni', '', 'kisi', 'mavi', 'Daire ekle', DB.daireler.length + ' daire kayıtlı'),
+      sat('kontrol', '', 'arac', 'gri', 'Kayıtları kontrol et', 'Çift ödeme, açık kalan aylar')]) +
+    grup('Bildirimler', [
+      sat('ayar-ac', 'hatirlatma', 'zil', 'turuncu', 'Hatırlatmalar', 'Saat ' + pad(+A.saat) + ':00, ' + sik),
+      BR && BR.saglik ? sat('bildirim-saglik', '', sorun ? 'uyari' : 'onay', sorun ? 'turuncu' : 'yesil', 'Bildirimler çalışıyor mu?', sorun || 'Her şey yolunda', !!sorun) : '']) +
+    grup('Yedek', [sat('ayar-ac', 'yedek', 'kaydet', 'mavi', 'Yedek al ve geri yükle', gun ? 'Son yedek ' + esc(gunBasligi(gun).toLocaleLowerCase('tr')) : 'Henüz yedek yok', !gun)]) +
+    grup('Görünüm ve güvenlik', [
+      sat('ayar-ac', 'gorunum', 'kalem', 'mavi', 'Görünüm', 'Yazı boyutu, gece modu, sade mod'),
+      BR && BR.setLock ? sat('ayar-ac', 'kilit', 'kilit', 'sari', 'Uygulama kilidi', kilit ? 'Açık' : 'Kapalı') : '',
+      sat('ayar-ac', 'uygulama', 'bilgi', 'gri', 'Uygulama', BR && BR.webVersion ? 'Ekran ' + BR.webVersion() + ', güncelleme kontrolü' : 'Sürüm ve güncelleme')]);
+}
+function otoBilgi() { try { return BR && BR.backupInfo ? JSON.parse(BR.backupInfo()) : {}; } catch (e) { return {}; } }
+/* Kullanıcının aldığı ya da kendiliğinden alınan en yeni yedeğin günü */
+function yedekGunu(oto) {
+  var ic = ''; try { ic = BR && BR.yedekListesi ? (JSON.parse(BR.yedekListesi())[0] || {}).ad.slice(6, 16) : ''; } catch (e) { ic = ''; }
+  return [DB.sonYedek || '', oto.son || '', ic].sort().pop();
+}
+function saglikSorunu() {
+  if (!BR || !BR.saglik) return '';
+  var s; try { s = JSON.parse(BR.saglik()); } catch (e) { return ''; }
+  return !s.izin || s.kanal === false ? 'Bildirim izni kapalı' : s.kisitli || !s.pilSerbest ? 'Pil kısıtlaması var' : '';
+}
+var AYAR_SAYFA = {
+  hesap: ['Ortak kullanım', ayarHesap], aidat: ['Aidat', ayarAidat], artis: ['Kira artışı ve ilan', ayarArtis], hatirlatma: ['Hatırlatmalar', ayarHatirlatma],
+  yedek: ['Yedek al ve geri yükle', ayarYedek], gorunum: ['Görünüm', ayarGorunum], kilit: ['Uygulama kilidi', kilitKartiHtml], uygulama: ['Uygulama', ayarUygulama]
+};
+function ayarSayfasi(k) {
+  var a = AYAR_SAYFA[k]; if (!a) return;
+  sayfaAc({ ayar: k, baslik: function () { return a[0]; }, ciz: a[1] });
+}
+function ustAyar() { var y = YIGIN[YIGIN.length - 1]; return !!(y && y.ayar); }
+function ayarHesap() {
+  var ot = DB._oturum;
+  return '<section class="card">' + baslik('bulut', 'Ortak kullanım') + '' + (ot
       ? '<p class="note">Giriş yapan: <b>' + esc(ot.email) + '</b></p>' +
         '<div id="senk-durum">' + senkDurumHtml() + '</div>' +
         '<div class="actions"><button type="button" class="btn ghost" data-act="senk-simdi">Şimdi eşitle</button>' +
@@ -1172,8 +1218,11 @@ function vAyarlar() {
         '<div class="field"><label for="g-sifre">Şifre</label><input id="g-sifre" type="password" autocomplete="current-password"></div>' +
         '<button type="button" class="btn block" data-act="senk-giris">Giriş yap</button>' +
         '<button type="button" class="link" data-act="senk-unuttum">Şifremi unuttum</button></div>') + '</section>';
-  }
-  h += '<section class="card">' + baslik('zil', 'Bildirimler') + '';
+}
+function ayarHatirlatma() {
+  var A = DB.ayarlar, izin = BR && BR.notificationsAllowed ? BR.notificationsAllowed() : true;
+  var secenek = [[0, 'Ödeme günü'], [1, '1 gün önce'], [3, '3 gün önce'], [7, '7 gün önce'], [15, '15 gün önce']];
+  var h = '<section class="card">' + baslik('zil', 'Bildirimler') + '';
   if (!izin) {
     h += '<p class="note warn">Bildirim izni kapalı, hatırlatmalar gelmez.</p>' +
       '<button type="button" class="btn block" data-act="bildirim-izin">Bildirimlere izin ver</button>';
@@ -1194,12 +1243,11 @@ function vAyarlar() {
     '<button type="button" class="btn ghost block" data-act="bildirim-dene">Deneme bildirimi gönder</button>' +
     (BR && BR.saglik ? '<button type="button" class="btn ghost block" data-act="bildirim-saglik">Bildirimler çalışıyor mu?</button>' : '');
   h += '</section>';
-
-  var oto = {};
-  try { oto = BR && BR.backupInfo ? JSON.parse(BR.backupInfo()) : {}; } catch (e) { oto = {}; }
-  var AD = DB.ayarlar.aidat || {};
-  h += ekAyarlarHtml();
-  h += '<section class="card">' + baslik('para', 'Aidat (bütün daireler)') + '' +
+  return h;
+}
+function ayarAidat() {
+  var A = DB.ayarlar, AD = A.aidat || {};
+  return '<section class="card">' + baslik('para', 'Aidat (bütün daireler)') + '' +
     '<div class="grid2"><div class="field"><label for="ad-yaz">Normal aidat (₺)</label><input id="ad-yaz" inputmode="decimal" value="' + esc(AD.yaz || '') + '"></div>' +
     '<div class="field"><label for="ad-kis">Kış aidatı (₺)</label><input id="ad-kis" inputmode="decimal" value="' + esc(AD.kis || '') + '"></div></div>' +
     '<div class="grid2"><div class="field"><label for="ad-bas">Kış aidatı ilk ay</label><select id="ad-bas">' +
@@ -1211,8 +1259,10 @@ function vAyarlar() {
     ((A.aidatGecmis || []).length ? '<p class="note">' + A.aidatGecmis.slice().sort(function (a, b) { return a.ay < b.ay ? 1 : -1; }).slice(0, 3).map(function (g) { return esc(ayAdi(g.ay)) + ' öncesi: normal ' + TL(g.yaz) + ', kış ' + TL(g.kis); }).join('<br>') + '</p>' : '') +
     '<p class="note">Farklı aidatı olan daire, kendi Düzenle ekranından ayarlanır.</p>' +
     '<button type="button" class="btn ghost block" data-act="aidat-kaydet">Aidatı kaydet</button></section>';
-
-  h += '<section class="card">' + baslik('kaydet', 'Otomatik yedek') + '' +
+}
+function ayarYedek() {
+  var oto = otoBilgi();
+  var h = '<section class="card">' + baslik('kaydet', 'Otomatik yedek') + '' +
     (oto.klasor
       ? '<p class="note">Her gün ve uygulamadan her çıkışta şu klasöre yedek alınıyor: <b>' + esc(oto.klasor) + '</b>. Son 30 günün yedeği saklanır.</p>' +
         (oto.son ? '<p class="note">Son otomatik yedek: ' + esc(tarihAdi(oto.son)) + '</p>' : '') +
@@ -1221,36 +1271,27 @@ function vAyarlar() {
         '<button type="button" class="btn ghost" data-act="oto-klasor">Klasörü değiştir</button></div>'
       : '<p class="note warn">Otomatik yedek klasörü seçilmedi.</p>' +
         '<p class="note">Bir kez klasör seçin, uygulama her gün oraya kendiliğinden yedek alsın. Öneri: telefonda “Belgeler” içinde “Elif Apartmanı Yedek” adında bir klasör oluşturup onu seçin.</p>' +
-        '<button type="button" class="btn block" data-act="oto-klasor">Yedek klasörü seç</button>') +
-    (BR && BR.yedekListesi ? '<button type="button" class="btn ghost block" data-act="yedek-liste">Bu telefondaki yedekler</button>' : '') +
-    '</section>';
-
-  h += '<section class="card">' + baslik('bulut', 'Google Drive yedeği') + '' +
-        (DB.sonYedek ? '<p class="note">Son yedek: ' + esc(tarihAdi(DB.sonYedek)) + '</p>' : '<p class="note warn">Henüz Drive\'a yedek alınmadı.</p>') +
-    '<button type="button" class="btn block" data-act="drive-yedekle">Google Drive\'a yedekle</button>' +
-    '<button type="button" class="btn ghost block" data-act="drive-yukle">Google Drive\'dan geri yükle</button>' +
-    '<details class="note"><summary>Nasıl?</summary>' +
+        '<button type="button" class="btn block" data-act="oto-klasor">Yedek klasörü seç</button>') + '</section>';
+  function b(act, metin, ana) { return '<button type="button" class="btn ' + (ana ? '' : 'ghost ') + 'block" data-act="' + act + '">' + metin + '</button>'; }
+  return '<section class="card">' + baslik('kaydet', 'Yedek al') +
+    (DB.sonYedek ? '<p class="note">Son aldığınız yedek: ' + esc(tarihAdi(DB.sonYedek)) + '</p>' : '<p class="note warn">Telefon dışına henüz yedek alınmadı.</p>') +
+    b('drive-yedekle', 'Google Drive’a yedekle', true) + b('yedek-al', 'Dosya olarak kaydet') + (sifreVar() ? b('yedek-parola', 'Parolalı yedek al') : '') + '</section>' +
+    '<section class="card">' + baslik('saat', 'Geri yükle') + '<p class="note">Önce yedeğin içindekiler gösterilir, hiçbir şey hemen değişmez.</p>' +
+    (BR && BR.yedekListesi ? b('yedek-liste', 'Bu telefondaki yedekler') : '') + (DB._oturum ? b('hk-liste', 'Haftalık kopyalar') : '') +
+    b('drive-yukle', 'Google Drive’dan yükle') + b('yedek-yukle', 'Dosyadan yükle') + b('metin-ac', 'Metinden yükle (kopyala-yapıştır)') + '</section>' +
+    h + '<section class="card">' + baslik('grafik', 'Excel’e aktar') + b('csv', 'Bütün ödemeler') + '</section>' +
+    '<details class="note"><summary>Google Drive nasıl kullanılır?</summary>' +
     '<p><b>Yedeklerken:</b> açılan menüden <b>Drive</b>’ı (Drive’a kaydet) seçin, klasörü seçip <b>Kaydet</b>’e basın.</p>' +
-    '<p><b>Geri yüklerken:</b> açılan dosya ekranında sol üstteki <b>☰</b> menüden <b>Drive</b>’ı seçin, en yeni “elif-apartmani-yedek” dosyasına dokunun.</p></details>' +
-    '</section>';
-
-  h += '<section class="card">' + baslik('arac', 'Diğer') + '' +
-    '<div class="actions"><button type="button" class="btn ghost" data-act="yedek-al">Dosya olarak kaydet</button>' +
-    '<button type="button" class="btn ghost" data-act="yedek-yukle">Dosyadan yükle</button></div>' +
-    (sifreVar() ? '<button type="button" class="btn ghost block" data-act="yedek-parola">Parolalı yedek al</button>' : '') +
-    '<button type="button" class="btn ghost block" data-act="metin-ac">Metinden yükle (kopyala-yapıştır)</button>' +
-    '<button type="button" class="btn ghost block" data-act="csv">Excel için ödemeleri dışa aktar</button>' +
-    '<button type="button" class="btn ghost block" data-act="kontrol">Kayıtları kontrol et</button></section>';
-
+    '<p><b>Geri yüklerken:</b> açılan dosya ekranında sol üstteki <b>☰</b> menüden <b>Drive</b>’ı seçin, en yeni “elif-apartmani-yedek” dosyasına dokunun.</p></details>';
+}
+function ayarUygulama() {
   var surum = BR && BR.versionName ? BR.versionName() : 'tarayıcı';
   if (BR && BR.webVersion) surum += ' · ekran ' + BR.webVersion();
-  h += '<section class="card">' + baslik('bilgi', 'Uygulama') + '' +
+  return '<section class="card">' + baslik('bilgi', 'Uygulama') + '' +
     '<dl class="kv"><dt>Sürüm</dt><dd>' + esc(surum) + '</dd><dt>Daire</dt><dd>' + DB.daireler.length + '</dd><dt>Ödeme kaydı</dt><dd>' + DB.odemeler.length + '</dd></dl>' +
-    '<div class="actions"><button type="button" class="btn ghost" data-act="guncelleme-kontrol">Güncelleme kontrol et</button>' +
-    '<button type="button" class="btn ghost" data-act="daire-yeni">Daire ekle</button></div>' +
+    '<button type="button" class="btn ghost block" data-act="guncelleme-kontrol">Güncelleme kontrol et</button>' +
     (BR && BR.denemeKanali ? '<label class="check gelismis"><input type="checkbox" data-change="deneme-kanali"' + (BR.denemeKanali() ? ' checked' : '') + '> Deneme sürümlerini bu telefona getir</label>' : '') +
     (hataSayisi() ? '<button type="button" class="btn ghost block" data-act="hata-gonder">Hata kaydını gönder (' + hataSayisi() + ')</button>' : '') + '</section>';
-  return h;
 }
 
 /* Kaydetmeden önce kaç ödenmiş ayın eksik görüneceği söylenir */
@@ -2321,7 +2362,7 @@ function metinSayfasi() {
     }
   });
 }
-W.onShareStarted = W.onShareChosen = function () { if (!S.paylasYedek) return; S.paylasYedek = false; DB.sonYedek = bugun(); kaydet(); if (S.tab === 'ayarlar' && !YIGIN.length) ciz(); };
+W.onShareStarted = W.onShareChosen = function () { if (!S.paylasYedek) return; S.paylasYedek = false; DB.sonYedek = bugun(); kaydet(); if (S.tab === 'ayarlar' && (!YIGIN.length || ustAyar())) ciz(); };
 /* Şu anda kayıtlı olup yüklenecek yedekte bulunmayanlar */
 function yedekKaybi(o) {
   var l = [['daireler', 'daire'], ['odemeler', 'ödeme'], ['konaklamalar', 'konaklama'], ['giderler', 'gider'], ['notlar', 'arıza']].map(function (t) {
@@ -2634,6 +2675,7 @@ var EYLEM = {
   },
   'bildirim-izin': function () { if (BR && BR.requestNotifications) BR.requestNotifications(); },
   'yedek-al': yedekAl,
+  'ayar-ac': function (el) { ayarSayfasi(el.dataset.v); },
   'yedek-liste': function () { yedekListesiSayfasi(); },
   'yedek-ic': function (el) { var t = BR.yedekOku(el.dataset.v); if (t) W.onImport(t); else toast('Yedek okunamadı'); },
   'bildirim-saglik': function () { saglikSayfasi(); },
@@ -2757,7 +2799,7 @@ W.onBackupFolder = function () {
   var oto = {};
   try { oto = JSON.parse(BR.backupInfo()); } catch (e) { oto = {}; }
   toast(oto.hata ? oto.hata : 'Yedek kaydedildi');
-  if (S.tab === 'ayarlar' && !YIGIN.length) ciz();
+  if (S.tab === 'ayarlar' && (!YIGIN.length || ustAyar())) ciz();
 };
 W.onBack = function () {
   if (typeof TURD !== 'undefined' && TURD) { turBitir(); return true; }
@@ -2769,7 +2811,7 @@ W.onAppResume = function () {
   var simdi = Date.now();
   gunKontrol();
   if (!S.sonKontrol || simdi - S.sonKontrol > 20 * 60 * 1000) { S.sonKontrol = simdi; if (!S.guncelleme) guncellemeKontrol(false); }
-  if (!YIGIN.length) ciz(); else if (YIGIN[YIGIN.length - 1].saglik) sayfaCiz();
+  if (!YIGIN.length || ustAyar()) ciz(); else if (YIGIN[YIGIN.length - 1].saglik) sayfaCiz();
   hatirlatmalariGonder();
   if (typeof esitle === 'function') esitle('devam');
 };
@@ -3566,9 +3608,9 @@ function beyanBildirimi(gun0, son) {
   return [{ tarih: t, tur: 'beyan', baslik: 'Kira geliri beyannamesi', daireler: [],
     metin: onceki + ' yılında tahsil edilen kira geliri: ' + TL(top) + (gb ? '\nGünübirlik gelir (ayrı): ' + TL(gb) : '') + '\nBeyanname için bu tutarları muhasebecinize iletin.' }];
 }
-function ekAyarlarHtml() {
-  var v = yaziBoyu(), A = DB.ayarlar;
-  return kilitKartiHtml() + '<section class="card">' + baslik('kalem', 'Görünüm') +
+function ayarGorunum() {
+  var v = yaziBoyu();
+  return '<section class="card">' + baslik('kalem', 'Görünüm') +
     '<div class="seg">' + [[1, 'Normal'], [1.12, 'Büyük'], [1.24, 'Çok büyük']].map(function (x) {
       return '<button type="button" data-act="yazi-boyu" data-v="' + x[0] + '" class="' + (Math.abs(v - x[0]) < 0.01 ? 'on' : '') + '">' + x[1] + '</button>';
     }).join('') + '</div>' +
@@ -3577,8 +3619,11 @@ function ekAyarlarHtml() {
     }).join('') + '</div></div>' +
     '<label class="check kutu"><input type="checkbox" data-change="sade"' + (sadeMi() ? ' checked' : '') + '> Sade mod: yalnız daireler, ödeme ve bildirimler</label>' +
     '<label class="check kutu"><input type="checkbox" data-change="petek-yazi"' + (petekYazili() ? ' checked' : '') + '> Petek simgesinin altında “petek” yazsın</label>' +
-    '<p class="note">Yalnız bu telefonu etkiler.</p></section>' +
-    '<section class="card">' + baslik('artis', 'Kira artışı ve ilan') +
+    '<p class="note">Yalnız bu telefonu etkiler.</p></section>';
+}
+function ayarArtis() {
+  var A = DB.ayarlar;
+  return '<section class="card">' + baslik('artis', 'Kira artışı ve ilan') +
     '<div class="grid2"><div class="field"><label for="a-tufe">Yıllık TÜFE (%)</label><input id="a-tufe" inputmode="decimal" placeholder="Örn. 33,5" value="' + (+A.tufe ? esc(String(A.tufe).replace('.', ',')) : '') + '"></div>' +
     '<div class="field"><label for="a-ilantel">İlan telefonu</label><input id="a-ilantel" type="tel" value="' + esc(A.ilanTel || '') + '"></div></div>' +
     '<p class="note">TÜFE oranı, artış günü gelen dairelerde yeni kirayı önermek için kullanılır. Güncel oranı TÜİK’ten kontrol edin.</p>' +
@@ -3743,40 +3788,40 @@ var REHBER = [
   ] },
   { k: 'Bildirimler', ik: 'zil', l: [
     ['Bildirimler ne zaman gelir?', 'Kira ödeme günü (her ayın 15’i), ödenmezse 3 günde bir; alınmamış depozito 10 günde bir; kira artışından 30 ve 7 gün önce; her ayın 20’sinde ay özeti.', 'bildirimler'],
-    ['Bildirim saatini nasıl değiştiririm?', 'Ayarlar → Bildirimler → “Bildirim saati”.', 'sekme:ayarlar'],
+    ['Bildirim saatini nasıl değiştiririm?', 'Ayarlar → Hatırlatmalar → “Bildirim saati”.', 'ayar:hatirlatma'],
     ['Bildirimden ödeme işaretlenebilir mi?', 'Evet. Kira bildiriminin altındaki “Ödendi işaretle”ye dokunun; bildirimdeki daireler listelenir, ödeyenin ✓ işaretine basın.', ''],
-    ['Bildirim gelmiyor, ne yapmalıyım?', 'Ayarlar → Bildirimler → “Bildirimler çalışıyor mu?”. İzin, pil kısıtlaması ve son çalışma zamanı orada yazar; sorunlu satırın yanındaki düğme doğru ayarı açar.', 'bildirim-saglik'],
-    ['Bildirimde neden ad ve tutar yazmıyor?', 'Uygulama kilidi açıksa bildirimde ve ana ekran kutucuğunda ad ve tutar gizlenir. Ayarlar → Uygulama kilidi ile kapatılabilir.', 'sekme:ayarlar']
+    ['Bildirim gelmiyor, ne yapmalıyım?', 'Ayarlar → “Bildirimler çalışıyor mu?”. İzin, pil kısıtlaması ve son çalışma zamanı orada yazar; sorunlu satırın yanındaki düğme doğru ayarı açar.', 'bildirim-saglik'],
+    ['Bildirimde neden ad ve tutar yazmıyor?', 'Uygulama kilidi açıksa bildirimde ve ana ekran kutucuğunda ad ve tutar gizlenir. Ayarlar → Uygulama kilidi ile kapatılabilir.', 'ayar:kilit']
   ] },
   { k: 'Kiracı çıkışı ve düzeltme', ik: 'cikis', l: [
     ['Kiracı çıkınca ne yapmalıyım?', 'Daire → “Kiracı çıktı”. Kalan kira, aidat, kömür ve depozito görünür. Ay ortasında çıktıysa “Gün hesabı”na dokunun. Yanlış kaydettiyseniz Eski kiracılar bölümündeki “Çıkışı geri al” kiracıyı geri getirir.', ''],
-    ['Aidat arttı, eski aylar değişir mi?', 'Hayır. Ayarlar → Aidat’ta yeni tutarın başladığı ayı seçin; önceki aylar eski tutarla kalır.', 'sekme:ayarlar'],
+    ['Aidat arttı, eski aylar değişir mi?', 'Hayır. Ayarlar → Aidat’ta yeni tutarın başladığı ayı seçin; önceki aylar eski tutarla kalır.', 'ayar:aidat'],
     ['Kira artışını yanlış girdim.', 'Daire sayfasında Kira artışları bölümündeki “Son artışı geri al”a dokunun.', ''],
-    ['Kayıtlarda yanlışlık var mı, nasıl bakarım?', 'Ayarlar → “Kayıtları kontrol et”. Çift ve fazla ödemeleri, arada açık kalan ayları listeler. Siz dokunmadan hiçbir şey değişmez.', 'sekme:ayarlar']
+    ['Kayıtlarda yanlışlık var mı, nasıl bakarım?', 'Ayarlar → “Kayıtları kontrol et”. Çift ve fazla ödemeleri, arada açık kalan ayları listeler. Siz dokunmadan hiçbir şey değişmez.', 'kontrol']
   ] },
   { k: 'Ortak kullanım ve yedek', ik: 'bulut', l: [
-    ['Üç telefon nasıl aynı kayıtları görüyor?', 'Her telefonda kendi e‑postanızla giriş yaptığınızda kayıtlar Firebase üzerinden eşitlenir. Bir telefonda girilen ödeme birkaç saniye içinde diğerlerinde görünür.', 'sekme:ayarlar'],
+    ['Üç telefon nasıl aynı kayıtları görüyor?', 'Her telefonda kendi e‑postanızla giriş yaptığınızda kayıtlar Firebase üzerinden eşitlenir. Bir telefonda girilen ödeme birkaç saniye içinde diğerlerinde görünür.', 'ayar:hesap'],
     ['Üstteki bulut işareti ne anlatıyor?', 'Onay işareti: bütün kayıtlar eşitlendi. Sarı: internet yok ya da bakmanız gereken bir şey var. Kırmızı: gönderilemeyen kayıt var ya da yeniden giriş gerekiyor. İşarete dokununca ayrıntısı ve öbür telefonların durumu açılır.', 'sekme:ayarlar'],
     ['İki kişi aynı anda değiştirirse ne olur?', 'Farklı bilgiler birleşir. Aynı bilgi iki telefonda farklı yazıldıysa son yazılan kalır; öbürü bulut işaretine dokununca görünür. İki telefondan girilen aynı ödeme Özet’te sorulur.', 'sekme:ayarlar'],
-    ['Şifremi unuttum.', 'Ayarlar → Ortak kullanım → “Şifremi unuttum”. E‑postanıza sıfırlama bağlantısı gelir.', 'sekme:ayarlar'],
-    ['Yedek nasıl alınır?', 'Uygulama her gün kendiliğinden yedek alır (Ayarlar → Otomatik yedek). Ayda bir de Ayarlar → “Drive’a yedekle” ile en güvenli kopyayı alın.', 'sekme:ayarlar'],
-    ['Telefon değişirse ne olur?', 'Yeni telefona uygulamayı kurup aynı e‑postayla giriş yapın; bütün kayıtlar geri gelir. Gerekirse Ayarlar → “Yedekten yükle”.', 'sekme:ayarlar'],
+    ['Şifremi unuttum.', 'Ayarlar → Ortak kullanım → “Şifremi unuttum”. E‑postanıza sıfırlama bağlantısı gelir.', 'ayar:hesap'],
+    ['Yedek nasıl alınır?', 'Uygulama her gün kendiliğinden yedek alır (son 14 gün durur). Ayda bir de Ayarlar → Yedek al ve geri yükle → “Google Drive’a yedekle” ile en güvenli kopyayı alın.', 'ayar:yedek'],
+    ['Telefon değişirse ne olur?', 'Yeni telefona uygulamayı kurup aynı e‑postayla giriş yapın; bütün kayıtlar geri gelir. Gerekirse Ayarlar → Yedek al ve geri yükle.', 'ayar:hesap'],
     ['Kayıtların altında kimin adı yazıyor?', 'İşlemi yapan kişinin adı: Umut, Murat ya da Ömer.', ''],
     ['Kimin neyi değiştirdiğini nerede görürüm?', 'Üstteki bulut işareti → “Değişiklik geçmişi”. Her satırda eski ve yeni değer, değiştiren kişi ve saat yazar; tek bir daire de seçilebilir.', 'senk-sayfa'],
     ['Yedeği yükleyince yeni kayıtlarım silinir mi?', '“Eksikleri ekle”yi seçerseniz silinmez, yalnız burada olmayanlar gelir. “Tamamen değiştir” seçilirse kayıtlar yedekteki haline döner; ne silineceği önceden yazar.'],
     ['Haftalık kopya nedir?', 'Ortak kullanım açıksa bütün kayıtlar haftada bir ayrıca saklanır, son 12 hafta durur. Bulut işareti → “Haftalık kopyalar”.', 'senk-sayfa'],
-    ['Eski bir güne nasıl dönerim?', 'Ayarlar → Otomatik yedek → “Bu telefondaki yedekler”. Son 14 günün yedekleri durur; “Aç” deyince önce içindekiler gösterilir.', 'sekme:ayarlar'],
-    ['Yedeğe parola konabilir mi?', 'Evet. Ayarlar → Diğer → “Parolalı yedek al”. Parola unutulursa dosya açılamaz.', 'sekme:ayarlar']
+    ['Eski bir güne nasıl dönerim?', 'Ayarlar → Yedek al ve geri yükle → “Bu telefondaki yedekler”. Son 14 günün yedekleri durur; “Aç” deyince önce içindekiler gösterilir.', 'ayar:yedek'],
+    ['Yedeğe parola konabilir mi?', 'Evet. Ayarlar → Yedek al ve geri yükle → “Parolalı yedek al”. Parola unutulursa dosya açılamaz.', 'ayar:yedek']
   ] },
   { k: 'Görünüm ve telefon', ik: 'kalem', l: [
     ['Adım adım öğretici var mı?', 'Evet. Üst banttaki kep simgesine dokunun; bir konu seçince ekranda ilgili düğme sarı çerçeveyle gösterilir ve adım adım anlatılır. Hiçbir kayıt değişmez.', 'ogretici'],
-    ['Sade mod nedir?', 'Ayarlar → Görünüm → “Sade mod”. Açıkken Kömür ve Geçmiş sekmeleri, takvim, rapor, teslim kayıtları, hesap dökümü ve sözleşme gizlenir; günlük iş olan kira işaretleme ve ödeme girişi kalır. Yalnız o telefonu etkiler, kayıtlar silinmez.', 'sekme:ayarlar'],
-    ['Gece modu nasıl açılır?', 'Ayarlar → Görünüm → Tema: Açık, Koyu ya da Telefona göre (telefon gece moduna geçince uygulama da koyulaşır).', 'sekme:ayarlar'],
+    ['Sade mod nedir?', 'Ayarlar → Görünüm → “Sade mod”. Açıkken Kömür ve Geçmiş sekmeleri, takvim, rapor, teslim kayıtları, hesap dökümü ve sözleşme gizlenir; günlük iş olan kira işaretleme ve ödeme girişi kalır. Yalnız o telefonu etkiler, kayıtlar silinmez.', 'ayar:gorunum'],
+    ['Gece modu nasıl açılır?', 'Ayarlar → Görünüm → Tema: Açık, Koyu ya da Telefona göre (telefon gece moduna geçince uygulama da koyulaşır).', 'ayar:gorunum'],
     ['Takvim nerede?', 'Özet sayfasının en üstünde, üstte seçili ayın takvimi vardır. Renkli noktalar o gün olanları gösterir: mavi ödeme günü, yeşil ödendi ya da ödeme alındı, kırmızı gecikti, mor kira artışı, turuncu kömür. Güne dokunun, ayrıntısı altta açılır.', 'sekme:ozet'],
-    ['Yazıları nasıl büyütürüm?', 'Ayarlar → Görünüm → Normal / Büyük / Çok büyük. Yalnız o telefonu etkiler.', 'sekme:ayarlar'],
-    ['Petek yazısını nasıl gizlerim?', 'Ayarlar → Görünüm → “Petek simgesinin altında ‘petek’ yazsın” kutusunun işaretini kaldırın.', 'sekme:ayarlar'],
+    ['Yazıları nasıl büyütürüm?', 'Ayarlar → Görünüm → Normal / Büyük / Çok büyük. Yalnız o telefonu etkiler.', 'ayar:gorunum'],
+    ['Petek yazısını nasıl gizlerim?', 'Ayarlar → Görünüm → “Petek simgesinin altında ‘petek’ yazsın” kutusunun işaretini kaldırın.', 'ayar:gorunum'],
     ['Ana ekrana kutucuk nasıl eklenir?', 'Telefonun ana ekranında boş bir yere basılı tutun → Widget’lar → Elif Apartmanı’nı sürükleyin. Kutucuk uygulama her açıldığında yenilenir.', ''],
-    ['Uygulamaya kilit koyabilir miyim?', 'Ayarlar → Uygulama kilidi. Telefonun kendi parmak izi/PIN kilidi sorulur.', 'sekme:ayarlar'],
+    ['Uygulamaya kilit koyabilir miyim?', 'Ayarlar → Uygulama kilidi. Telefonun kendi parmak izi/PIN kilidi sorulur.', 'ayar:kilit'],
     ['Üstte çıkan “Yenile” ya da “Güncelle” nedir?', '“Yenile”: yeni ekranlar indi, dokununca hemen gelir. “Güncelle”: uygulamanın yeni sürümü var, dokunup kurulumu onaylayın; kayıtlar silinmez.', '']
   ] },
   { k: 'Simgeler ve renkler', ik: 'bilgi', l: [
@@ -3837,6 +3882,7 @@ Object.assign(EYLEM, {
   'yardim-git': function (el) {
     var v = el.dataset.v;
     YIGIN = []; sayfaCiz();
+    if (v.indexOf('ayar:') === 0) { S.tab = 'ayarlar'; ciz(); ayarSayfasi(v.slice(5)); return; }
     if (v.indexOf('sekme:') === 0) { S.tab = v.slice(6); ciz(); window.scrollTo(0, 0); return; }
     if (v === 'giderler' || v === 'rapor' || v === 'silinenler') { S.tab = 'gecmis'; ciz(); }
     if (v === 'komur-ayar') { S.tab = 'komur'; ciz(); }
@@ -3849,8 +3895,8 @@ var TURLAR = [
   { ad: 'Uygulamayı tanıyın', ik: 'bina', renk: 'mavi', adim: [
     { sekme: 'ozet', h: '#tabs', b: 'Alt menü', m: 'Özet, Daireler, Kömür, Geçmiş, Günlük ve Ayarlar sayfaları arasında buradan geçersiniz.' },
     { sekme: 'ozet', h: '#periodnav', b: 'Ay seçimi', m: 'Ok tuşlarıyla önceki ya da sonraki aya geçin. Daireler listesi seçtiğiniz ayın ödemelerini gösterir.' },
-    { sekme: 'ozet', h: '#main .takvim', b: 'Takvim', m: 'Seçili ayın takvimi. Renkli noktalar o gün olanları gösterir; bir güne dokununca ayrıntısı altta açılır.' },
-    { sekme: 'ozet', h: '#main .card + .card', b: 'Özet kartları', m: 'Eksik bilgiler, yaklaşan kira artışları, depozitolar ve bu ayın toplamı burada toplanır. Karta dokunarak ayrıntıya geçebilirsiniz.' },
+    { sekme: 'ozet', h: '#main .ay-toplam', b: 'Ayın toplamı', m: 'Toplanan ve beklenen para en üstte. Alttaki binada her pencere bir dairedir: yeşil ödedi, kırmızı gecikti. Dokununca daire açılır.' },
+    { sekme: 'ozet', h: '#main .takvim', b: 'Takvim', m: 'Seçili ayın takvimi. Renkli noktalar o gün olanları gösterir; bir güne dokununca ayrıntısı altta açılır.', yoksa: 'Takvim Özet sayfasının altındadır. Sade modda görünmez.' },
     { sekme: 'ozet', h: '[data-act=bildirimler]', b: 'Bildirimler', m: 'Gelen ve yaklaşan bütün hatırlatmalar burada, gün gün listelenir.' },
     { sekme: 'ozet', h: '.top [data-act=yardim]', b: 'Rehber', m: 'Bir şeyi nasıl yapacağınızı unutursanız buradan arayın; her cevapta “Göster” düğmesi vardır.' },
     { sekme: 'ozet', h: '#fab', b: 'Ödeme gir', m: 'Her sayfada sağ altta durur. Kira, aidat, kömür ya da başka bir ödemeyi buradan girersiniz.' }
@@ -3881,9 +3927,9 @@ var TURLAR = [
     { sekme: 'gecmis', h: '#main [data-act=rapor]', b: 'Rapor ve grafik', m: 'Aylık kira grafiği, gelir – gider – net kazanç ve daire daire gelir burada. Tek bir dairenin grafiğini de seçebilirsiniz.' }
   ] },
   { ad: 'Bildirimler ve ayarlar', ik: 'zil', renk: 'mavi', adim: [
-    { sekme: 'ayarlar', h: '#a-saat', b: 'Bildirim saati', m: 'Hatırlatmaların hangi saatte geleceğini buradan seçin.' },
-    { sekme: 'ayarlar', h: '[data-act=yazi-boyu]', b: 'Yazı boyutu', m: 'Yazılar küçük geliyorsa Büyük ya da Çok büyük seçin. Yalnızca bu telefonu etkiler.', ust: true },
-    { sekme: 'ayarlar', h: '[data-act=bildirim-dene]', b: 'Deneme bildirimi', m: 'Bildirimlerin çalıştığını görmek için dokunun.' }
+    { sekme: 'ayarlar', ay: 'hatirlatma', h: '#a-saat', b: 'Bildirim saati', m: 'Hatırlatmaların hangi saatte geleceğini buradan seçin.' },
+    { sekme: 'ayarlar', ay: 'gorunum', h: '[data-act=yazi-boyu]', b: 'Yazı boyutu', m: 'Yazılar küçük geliyorsa Büyük ya da Çok büyük seçin. Yalnızca bu telefonu etkiler.', ust: true },
+    { sekme: 'ayarlar', ay: 'hatirlatma', h: '[data-act=bildirim-dene]', b: 'Deneme bildirimi', m: 'Bildirimlerin çalıştığını görmek için dokunun.' }
   ] },
   { ad: 'Günübirlik (Günlük)', ik: 'anahtar', renk: 'yesil', adim: [
     { sekme: 'gunluk', h: '#main .gb-ozet', b: 'Ayın özeti', m: 'Kazanılan, tahsil edilen ve alınmayan para. Kutuya dokununca o tutarı oluşturan konaklamalar açılır.' },
@@ -3896,8 +3942,8 @@ var TURLAR = [
     { sekme: 'daireler', ac: 1, h: '#sheet [data-act=kiraci-cikis]', b: 'Kiracı çıktı', m: 'Kalan borcu ve depozitoyu gösterir, çıkışı kaydeder. Yanlışsa daire sayfasındaki “Çıkışı geri al” ile dönülür.', yoksa: 'Kiracı çıktı düğmesi dolu dairenin sayfasındadır.' }
   ] },
   { ad: 'Ortak kayıt ve yedek', ik: 'bulut', renk: 'mavi', adim: [
-    { sekme: 'ayarlar', h: '#senk-isaret', b: 'Bulut işareti', m: 'Onay varsa bütün kayıtlar eşitlenmiştir. Sarı ya da kırmızıysa dokunup nedenine bakın.', yoksa: 'Ayarlar → Ortak kullanım bölümünden giriş yapınca saatin yanında bulut işareti çıkar.' },
-    { sekme: 'ayarlar', h: '[data-act=yedek-al]', b: 'Yedek', m: 'Bütün kayıtları tek dosyaya kaydeder. Ayda bir alıp telefon dışında saklayın.' },
+    { sekme: 'ayarlar', h: '#senk-isaret', b: 'Bulut işareti', m: 'Onay varsa bütün kayıtlar eşitlenmiştir. Sarı ya da kırmızıysa dokunup nedenine bakın.', yoksa: 'Ayarlar → Ortak kullanım sayfasından giriş yapınca saatin yanında bulut işareti çıkar.' },
+    { sekme: 'ayarlar', ay: 'yedek', h: '[data-act=yedek-al]', b: 'Yedek', m: 'Bütün kayıtları tek dosyaya kaydeder. Ayda bir alıp telefon dışında saklayın.' },
     { sekme: 'ayarlar', h: '[data-act=kontrol]', b: 'Kayıtları kontrol et', m: 'Çift ya da fazla ödemeleri ve arada unutulan ayları listeler.' }
   ] }
 ];
@@ -3919,6 +3965,7 @@ function turGoster() {
   document.body.classList.add('turda');
   if (S.tab !== a.sekme) { S.tab = a.sekme; ciz(); }
   if (a.ac && !YIGIN.length) { var dd = daireler().filter(function (d) { return !d.bos; })[0]; if (dd) daireSayfasi(dd.id); }
+  else if (a.ay) { if (!ustAyar() || YIGIN[YIGIN.length - 1].ayar !== a.ay) { YIGIN = []; ayarSayfasi(a.ay); } }
   else if (!a.ac && YIGIN.length) { YIGIN = []; sayfaCiz(); }
   var perde = document.getElementById('tur-perde');
   if (!perde) {
@@ -4548,11 +4595,11 @@ Object.assign(EYLEM, {
   },
   'komut-calistir': function () { komutCalistir(); }
 });
-/* Aşağı kaydırırken sağ alttaki düğme küçülür, listenin tutarlarını örtmez; yukarı kaydırınca açılır */
+/* Aşağı kaydırırken sağ alttaki düğme çekilir, listenin tutarlarını örtmez; yukarı kaydırınca döner */
 var SON_KAYDIRMA = 0;
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('scroll', function () {
   var y = Math.max(0, window.scrollY); if (Math.abs(y - SON_KAYDIRMA) < 6) return;
-  $('#fab').classList.toggle('kucuk', y > SON_KAYDIRMA && y > 40); SON_KAYDIRMA = y;
+  $('#fab').classList.toggle('gizli', y > SON_KAYDIRMA && y > 40); SON_KAYDIRMA = y;
 }, { passive: true });
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', function (e) {
