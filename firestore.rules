@@ -1,15 +1,14 @@
-// Firebase'de yayında olan kural (24.10.2026). Depo herkese açık: e-postalar yazılmaz, yayındaki kuralda gerçek listeleri durur.
+// Firebase'de yayında olan kural (30.12.2026). Depo herkese açık: e-postalar yazılmaz, yayındaki kuralda gerçek listeleri durur.
+// 62 ve öncesi ekranlar ortak kayda yazamaz (surum alanını yazmazlar); okuyabilirler.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function izinli() {
+      return request.auth != null && request.auth.token.email in ['<izinli e-postalar>'];
+    }
     match /apartman/elif/{kol}/{belge} {
-      allow read, write: if request.auth != null
-        && request.auth.token.email in ['<izinli e-postalar>'];
+      allow read, delete: if izinli();
+      allow create, update: if izinli() && request.resource.data.surum >= 63;
     }
   }
 }
-
-// Bütün telefonlar 63 ve üstüne geçince "allow read, write" yerine (eski sürümün ortak kayda yazmasını durdurur):
-//   allow read, delete: if request.auth != null && request.auth.token.email in [...];
-//   allow create, update: if request.auth != null && request.auth.token.email in [...]
-//     && request.resource.data.surum >= 63;

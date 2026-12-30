@@ -23,6 +23,7 @@ SAYFALAR = [
     ('Yedek seçimi', "yedekSecSayfasi(Object.assign(temizVeri(),{odemeler:DB.odemeler.concat([Object.assign({},DB.odemeler[0],{id:'yeni1'})])}))"), ('Parolalı yedek', "parolaSayfasi(null)"),
     ('Bildirim sağlığı', "DB._oturum={email:'a@x'};saglikSayfasi();DB._oturum=null"), ('Telefondaki yedekler', "yedekListesiSayfasi()"), ('Bilgi', "window.__kurtar='yedek-2026-12-19.json';acilisHaberi();window.__kurtar=''"),
     ('Ortak kullanım ayarı', "ayarSayfasi('hesap')"), ('Aidat ayarı', "ayarSayfasi('aidat')"), ('Artış ayarı', "ayarSayfasi('artis')"), ('Hatırlatma ayarı', "ayarSayfasi('hatirlatma')"),
+    ('Ödenmiş ayları tamamla', "aidatTamamSayfasi({yeni:{yaz:500,kis:1600,kisBas:10,kisBit:4},ay:'2026-01',duz:false})"),
     ('Yedek ayarı', "ayarSayfasi('yedek')"), ('Görünüm ayarı', "ayarSayfasi('gorunum')"), ('Kilit ayarı', "ayarSayfasi('kilit')"), ('Uygulama ayarı', "ayarSayfasi('uygulama')"),
     ('Onay', "onayla('Bu ödeme kaydı silinecek.','Ödemeyi sil',function(){})"),
 ]

@@ -1097,3 +1097,7 @@ body.koyu .btn.ok, body.koyu .gb-kart .gb-eylem .btn.gb-odeme.gb-odeme { backgro
 /* Aşağı kaydırırken “+” düğmesi çekilir, satırların üstünü kapatmaz; yukarı kaydırınca döner */
 .fab { transition: transform .24s var(--kivrim), opacity .18s; } .fab.gizli { transform: translateY(150%); opacity: 0; pointer-events: none; }
 body.turda .fab { transform: none; opacity: 1; }
+
+/* Ödenmiş ayları tamamlama listesi */
+.at-row { align-items: flex-start; } .at-aylar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.at-aylar .filter { padding: 0 10px; }

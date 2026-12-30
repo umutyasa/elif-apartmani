@@ -362,12 +362,13 @@ async def _(o):
     await t.js("S.tab='ayarlar';ciz();ayarSayfasi('aidat')")
     await yaz(t, ad_kis='1.600', ad_duz=True)
     await tikla(t, 'aidat-kaydet', '#sheet-body')
-    u = await uyari(t)
+    m = (await t.js("document.getElementById('sheet-body').innerText")).replace('\xa0', ' ')
     # 5 daire × (Ocak, Şubat, Mart, Nisan, Ekim, Kasım) ödenmişti; Aralık zaten borçluydu
-    assert '5 daire' in u and '30 ay' in u and '9.000' in u, u
+    assert '30 ay' in m and '9.000 ₺' in m, m[-300:]
     esit(await t.js("DB.ayarlar.aidat.kis"), 1300, 'onaydan önce')
-    await yine(t, 'aidat-kaydet', '#sheet-body')
-    esit(await t.js("DB.ayarlar.aidat.kis"), 1600, 'onaydan sonra')
+    await t.js("EYLEM['at-hepsi']({dataset:{v:''}})")
+    await tikla(t, 'at-uygula', '#sheet-body')
+    esit(await t.js("[DB.ayarlar.aidat.kis,aidatEksikleri().length,DB.odemeler.filter(o=>o.tutar===1300).length]"), [1600, 30, 30], 'işaretsiz: ödemeler aynı, fark borç')
     await tikla(t, 'aidat-kaydet', '#sheet-body')
     esit(await uyari(t), '', 'değişiklik yokken uyarı')
 
@@ -477,8 +478,9 @@ async def _(o):
     esit(await t.js("['2026-07','2026-12','2027-01','2027-06'].map(a=>aidatTutar(daireBul('d01'),a))"), [300, 1300, 1600, 400], 'aylara göre aidat')
     await yaz(t, ad_kis='1.700', ad_ay='2026-11')
     await tikla(t, 'aidat-kaydet', '#sheet-body')
-    assert 'ödenmiş 5 ay' in await uyari(t), 'ödenmiş Kasım uyarısı: ' + await uyari(t)
-    await yine(t, 'aidat-kaydet', '#sheet-body')
+    esit(await t.js("YIGIN[YIGIN.length-1].tamam.l.map(x=>x.ym+x.kalan).join()"), ','.join(['2026-11400'] * 5), 'ödenmiş Kasım listesi')
+    await t.js("EYLEM['at-hepsi']({dataset:{v:''}})")
+    await tikla(t, 'at-uygula', '#sheet-body')
     esit(await t.js("['2026-10','2026-11','2027-01'].map(a=>aidatTutar(daireBul('d01'),a))"), [1300, 1700, 1700], 'daha erken aydan başlatınca')
     await yaz(t, ad_kis='1.800', ad_duz=True)
     await tikla(t, 'aidat-kaydet', '#sheet-body')
@@ -655,6 +657,33 @@ async def _(o):
     await tikla(t, 'not-tamam', '#main')
     await t.git(YENI)
     esit(await t.js("!!document.querySelector('[data-act=not-tamam]')"), False, 'ikinci açılışta not')
+
+
+@deneme('Yanlış girilen kış aidatı: seçilen aydan düzeliyor, ödenmiş aylar tamamlanıyor, işaretsiz ve özel aidatlı daireye dokunulmuyor')
+async def _(o):
+    v = ornek(5, 12)
+    v['daireler'][3]['aidatKis'] = 1000
+    for x in v['odemeler']:
+        if x['daireId'] == 'd04' and x['tur'] == 'aidat' and x['tutar'] == 1300:
+            x['tutar'] = 1000
+    srv, a, b = await o.ikili(v)
+    await a.js("window.aylar=(id)=>DB.odemeler.filter(o=>o.daireId===id&&o.tur==='aidat').sort((x,y)=>x.donem<y.donem?-1:1).map(o=>o.tutar).join()")
+    ilk = await a.js("['d01','d02','d04'].map(aylar)")
+    await a.js("S.tab='ayarlar';ciz();ayarSayfasi('aidat')")
+    await yaz(a, ad_kis='1.600', ad_ay='2026-10')
+    await tikla(a, 'aidat-kaydet', '#sheet-body')
+    esit(await a.js("YIGIN[YIGIN.length-1].tamam.l.length"), 12, '4 daire × Ekim, Kasım, Aralık')
+    await a.js("EYLEM['at-sec']({dataset:{v:'d02|2026-11'}})")
+    await tikla(a, 'at-uygula', '#sheet-body')
+    son = await a.js("['d01','d02','d04'].map(aylar)")
+    esit(son, ['1300,1300,1300,1300,300,300,300,300,300,1600,1600,1600', '1300,1300,1300,1300,300,300,300,300,300,1600,1300,1600', ilk[2]], 'ödemeler')
+    esit(await a.js("aidatEksikleri().map(x=>x.k+x.kalan)"), ['d02|2026-11300'], 'borç kalan')
+    await a.esitle()
+    await b.esitle()
+    esit(await b.js("[DB.ayarlar.aidat.kis,aidatEksikleri().length,DB.odemeler.reduce((t,o)=>t+(o.tur==='aidat'?o.tutar:0),0)]"), await a.js("[1600,1,DB.odemeler.reduce((t,o)=>t+(o.tur==='aidat'?o.tutar:0),0)]"), 'öbür telefon')
+    await a.js("document.querySelector('#toast button').click()")
+    esit(await a.js("['d01','d02','d04'].map(aylar)"), ilk, 'geri alınınca ödemeler')
+    esit(await a.js("[DB.ayarlar.aidat.kis,aidatEksikleri().length]"), [1300, 0], 'geri alınınca aidat')
 
 
 @deneme('Ayın toplamı Özet’te kaydırmadan görünüyor, geciken hemen altında (O3)')
@@ -1271,8 +1300,8 @@ async def _(o):
     await a.esitle()
     await yaz(a, ad_yaz='350')
     await tikla(a, 'aidat-kaydet', '#sheet-body')
-    if await uyari(a):
-        await yine(a, 'aidat-kaydet', '#sheet-body')
+    if await a.js("!!YIGIN[YIGIN.length-1].tamam"):
+        await tikla(a, 'at-uygula', '#sheet-body')
     esit(await a.js("[DB.ayarlar.aidat.yaz,DB.ayarlar.aidat.kis]"), [350, 1600], 'aidat ayarı')
 
 

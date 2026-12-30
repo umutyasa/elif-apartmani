@@ -717,7 +717,7 @@ function ciftKarti() {
   }).join('');
 }
 /* Güncellemeden sonra bir kez görünen kısa not; yeni sürümde kimlik ve satırlar değiştirilir */
-var SURUM_NOTU = { id: '75', l: ['Ayın toplamı Özet’in en üstünde; takvim aşağıda.', 'Ayarlar gruplara ayrıldı: satıra dokununca ayrıntısı açılır.', 'Bütün yedek işleri tek yerde: Ayarlar → Yedek al ve geri yükle.', 'Uygulama kapalıyken de öbür telefonların kayıtları alınır.', 'Bildirim gelmiyorsa nedeni: Ayarlar → Bildirimler çalışıyor mu?'] };
+var SURUM_NOTU = { id: '76', l: ['Aidat tutarı değişince ödenmiş aylar tek seferde tamamlanabilir: Ayarlar → Aidat.', 'Ayın toplamı Özet’in en üstünde; takvim aşağıda.', 'Ayarlar gruplara ayrıldı: satıra dokununca ayrıntısı açılır.', 'Bütün yedek işleri tek yerde: Ayarlar → Yedek al ve geri yükle.', 'Uygulama kapalıyken de öbür telefonların kayıtları alınır.', 'Bildirim gelmiyorsa nedeni: Ayarlar → Bildirimler çalışıyor mu?'] };
 function surumNotuKarti() {
   var g = ''; try { g = localStorage.getItem('elif-not') || ''; } catch (e) { return ''; }
   if (g === SURUM_NOTU.id || !DB.daireler.length) return '';
@@ -1258,7 +1258,8 @@ function ayarAidat() {
     '<label class="check"><input id="ad-duz" type="checkbox"> Eski tutar yanlış yazılmıştı, önceki ayları da düzelt</label>' +
     ((A.aidatGecmis || []).length ? '<p class="note">' + A.aidatGecmis.slice().sort(function (a, b) { return a.ay < b.ay ? 1 : -1; }).slice(0, 3).map(function (g) { return esc(ayAdi(g.ay)) + ' öncesi: normal ' + TL(g.yaz) + ', kış ' + TL(g.kis); }).join('<br>') + '</p>' : '') +
     '<p class="note">Farklı aidatı olan daire, kendi Düzenle ekranından ayarlanır.</p>' +
-    '<button type="button" class="btn ghost block" data-act="aidat-kaydet">Aidatı kaydet</button></section>';
+    '<button type="button" class="btn ghost block" data-act="aidat-kaydet">Aidatı kaydet</button>' +
+    (aidatEksikleri().length ? '<button type="button" class="btn ghost block" data-act="aidat-eksik">Eksik kalan aidatlar (' + aidatEksikleri().length + ' ay)</button>' : '') + '</section>';
 }
 function ayarYedek() {
   var oto = otoBilgi();
@@ -1295,6 +1296,68 @@ function ayarUygulama() {
 }
 
 /* Kaydetmeden önce kaç ödenmiş ayın eksik görüneceği söylenir */
+/* Aidatı girilmiş ama tutarı eksik kalan aylar */
+function aidatEksikleri() {
+  var g = {}, l = [];
+  DB.odemeler.forEach(function (o) {
+    if (o.tur !== 'aidat' || !o.donem || g[o.daireId + '|' + o.donem]) return; g[o.daireId + '|' + o.donem] = 1;
+    var d = daireBul(o.daireId), a = d && aidatDurum(d, o.donem);
+    if (a && a.odenen > 0 && a.kalan > 0) l.push({ k: d.id + '|' + o.donem, d: d, ym: o.donem, kalan: a.kalan });
+  });
+  return l.sort(function (x, y) { return daireSirala(x.d, y.d) || (x.ym < y.ym ? -1 : 1); });
+}
+/* Yeni aidat uygulansa hangi ödenmiş aylar eksik kalır (hiçbir şey değişmez) */
+function aidatEtkisi(yeni, ay0, duzelt) {
+  var eski = DB.ayarlar.aidat, eskiG = DB.ayarlar.aidatGecmis, g = {}, l;
+  aidatEksikleri().forEach(function (x) { g[x.k] = 1; });
+  aidatDegistir(yeni, ay0, duzelt);
+  l = aidatEksikleri().filter(function (x) { return !g[x.k]; });
+  DB.ayarlar.aidat = eski; if (eskiG) DB.ayarlar.aidatGecmis = eskiG; else delete DB.ayarlar.aidatGecmis;
+  return l;
+}
+/* Ödenmiş ayları yeni tutara tamamlama. p: {yeni, ay, duz} aidat değişikliği; yoksa yalnız eksik kalanlar tamamlanır (işaretler boş gelir). */
+function aidatTamamSayfasi(p) {
+  var l = p ? aidatEtkisi(p.yeni, p.ay, p.duz) : aidatEksikleri(), sec = {};
+  if (p) l.forEach(function (x) { sec[x.k] = 1; });
+  sayfaAc({
+    tamam: { p: p, l: l, sec: sec },
+    baslik: function () { return p ? 'Ödenmiş aylar' : 'Eksik kalan aidatlar'; },
+    ciz: function () {
+      var grup = [], top = 0, n = 0;
+      l.forEach(function (x) { var s = grup[grup.length - 1]; if (!s || s.d !== x.d) grup.push(s = { d: x.d, l: [] }); s.l.push(x); if (sec[x.k]) { top += x.kalan; n++; } });
+      if (!l.length) return bosDurum('fis', 'Eksik kalan aidat yok.');
+      var ayni = l.every(function (x) { return x.kalan === l[0].kalan; });
+      return '<p class="note">' + (p ? 'Bu aylar eski tutarla ödenmiş görünüyor. ' : '') + '<b>İşaretli</b> aylarda aidat ödemesi yeni tutara tamamlanır. İşaretsiz ayda fark borç olarak kalır. Bir aya dokununca işareti değişir.' + (ayni ? ' Fark ay başına <b>' + TL(l[0].kalan) + '</b>.' : '') + '</p>' +
+        '<div class="actions"><button type="button" class="btn ghost" data-act="at-hepsi" data-v="1">Hepsini işaretle</button><button type="button" class="btn ghost" data-act="at-hepsi" data-v="">İşaretleri kaldır</button></div>' +
+        '<section class="card"><div class="list">' + grup.map(function (g) {
+          return '<div class="row at-row"><span class="no">' + esc(g.d.no) + '</span><span class="row-main"><span class="row-title sar">' + esc(kiraciAdi(g.d, g.l[g.l.length - 1].ym) || 'Kiracı') + '</span><span class="at-aylar">' + g.l.map(function (x) {
+            return '<button type="button" class="filter' + (sec[x.k] ? ' on' : '') + '" data-act="at-sec" data-v="' + esc(x.k) + '" aria-pressed="' + !!sec[x.k] + '">' + (sec[x.k] ? '✓ ' : '') + esc(ayKisa(x.ym)) + (ayni ? '' : ' · ' + TL(x.kalan)) + '</button>';
+          }).join('') + '</span></span></div>';
+        }).join('') + '</div></section>' +
+        '<p class="note"><b>' + n + ' ay</b> tamamlanacak, toplam <b>' + TL(top) + '</b>.' + (l.length - n ? ' ' + (l.length - n) + ' ayda fark borç kalacak.' : '') + '</p>' +
+        '<button type="button" class="btn block" data-act="at-uygula"' + (p || n ? '' : ' disabled') + '>' + (p ? 'Aidatı değiştir' + (n ? ' ve ' + n + ' ayı tamamla' : '') : n + ' ayı tamamla') + '</button>';
+    }
+  });
+}
+function aidatTamamla(t) {
+  var once = { a: DB.ayarlar.aidat, g: DB.ayarlar.aidatGecmis }, ek = [];
+  try { if (BR && BR.yedekNokta) BR.yedekNokta(); } catch (e) { /* yoksay */ }
+  if (t.p) aidatDegistir(t.p.yeni, t.p.ay, t.p.duz);
+  t.l.forEach(function (x) {
+    if (!t.sec[x.k]) return;
+    /* Sayfa açıkken eşitleme değiştirmiş olabilir: borç yeniden hesaplanır */
+    var d = daireBul(x.d.id), a = d && aidatDurum(d, x.ym);
+    var o = DB.odemeler.filter(function (y) { return y.tur === 'aidat' && y.daireId === x.d.id && y.donem === x.ym; }).pop();
+    if (!o || !(a.kalan > 0)) return;
+    ek.push({ id: o.id, n: a.kalan }); o.tutar = (+o.tutar || 0) + a.kalan; IDX = null;
+  });
+  IDX = null; kaydet(); sayfaKapat(); ciz(); if (YIGIN.length) sayfaCiz();
+  toast((t.p ? 'Aidat değişti' : '') + (t.p && ek.length ? ', ' : '') + (ek.length ? ek.length + ' ay tamamlandı' : ''), function () {
+    ek.forEach(function (e) { var o = DB.odemeler.filter(function (y) { return y.id === e.id; })[0]; if (o) o.tutar = (+o.tutar || 0) - e.n; });
+    if (t.p) { DB.ayarlar.aidat = once.a; if (once.g) DB.ayarlar.aidatGecmis = once.g; else DB.ayarlar.aidatGecmis = []; }
+    IDX = null; kaydet(); ciz(); toast('Geri alındı');
+  });
+}
 function aidatUyarisi(yeni, ay0, duzelt) {
   var eski = DB.ayarlar.aidat, eskiG = DB.ayarlar.aidatGecmis, once = daireler().map(kiraBorclari), daire = 0, ay = 0, top = 0;
   aidatDegistir(yeni, ay0, duzelt);
@@ -2322,7 +2385,7 @@ function yedekListesiSayfasi() {
       var l = []; try { l = JSON.parse(BR.yedekListesi()); } catch (e) { l = []; }
       if (!l.length) return bosDurum('fis', 'Henüz yedek yok. Uygulamadan çıkınca alınır.');
       return '<p class="note">Son 14 günün yedekleri. “Aç” deyince önce içindekiler gösterilir, hiçbir şey hemen değişmez.</p><section class="card"><div class="list">' + l.map(function (y) {
-        var g = y.ad.slice(6, 16), z = new Date(y.zaman), ne = /-once-/.test(y.ad) ? 'Yedek yüklenmeden önceki hal' : /-son/.test(y.ad) ? 'Günün son hali' : 'Günün ilk hali';
+        var g = y.ad.slice(6, 16), z = new Date(y.zaman), ne = /-once-/.test(y.ad) ? 'Toplu değişiklikten önceki hal' : /-son/.test(y.ad) ? 'Günün son hali' : 'Günün ilk hali';
         return '<div class="row-wrap"><div class="row"><span class="row-main"><span class="row-title">' + esc(tarihAdi(g)) + '</span><span class="row-sub">' + ne + ' · ' + pad(z.getHours()) + ':' + pad(z.getMinutes()) + '</span></span></div>' +
           '<button type="button" class="btn small ghost" data-act="yedek-ic" data-v="' + esc(y.ad) + '">Aç</button></div>';
       }).join('') + '</div></section>';
@@ -2759,11 +2822,16 @@ var EYLEM = {
     var h = document.getElementById(el.dataset.hedef); if (!h) return;
     h.value = el.dataset.v; h.dispatchEvent(new Event('input', { bubbles: true }));
   },
+  'aidat-eksik': function () { aidatTamamSayfasi(null); },
+  'at-sec': function (el) { var t = YIGIN[YIGIN.length - 1].tamam; if (!t) return; if (t.sec[el.dataset.v]) delete t.sec[el.dataset.v]; else t.sec[el.dataset.v] = 1; sayfaCiz(); },
+  'at-hepsi': function (el) { var t = YIGIN[YIGIN.length - 1].tamam; if (!t) return; t.l.forEach(function (x) { if (el.dataset.v) t.sec[x.k] = 1; else delete t.sec[x.k]; }); sayfaCiz(); },
+  'at-uygula': function () { var t = YIGIN[YIGIN.length - 1].tamam; if (t) aidatTamamla(t); },
   'aidat-kaydet': function () {
     var yeni = { yaz: sayi($('#ad-yaz').value), kis: sayi($('#ad-kis').value), kisBas: +$('#ad-bas').value, kisBit: +$('#ad-bit').value };
     var eski = DB.ayarlar.aidat, ay = $('#ad-ay').value, duz = $('#ad-duz').checked;
     if (['yaz', 'kis', 'kisBas', 'kisBit'].every(function (k) { return +eski[k] === +yeni[k]; })) { toast('Aidat zaten bu tutarda'); return; }
     if (!duz && !ay) { toast('Yeni aidatın başladığı ayı seçin'); return; }
+    if (aidatEtkisi(yeni, ay, duz).length) { aidatTamamSayfasi({ yeni: yeni, ay: ay, duz: duz }); return; }
     uyariSor('aidat-kaydet', aidatUyarisi(yeni, ay, duz), function () {
       aidatDegistir(yeni, ay, duz); kaydet(); ciz(); toast(duz ? 'Aidat düzeltildi' : 'Aidat kaydedildi: ' + ayAdi(ay) + ' ve sonrası');
     });
@@ -3795,6 +3863,7 @@ var REHBER = [
   ] },
   { k: 'Kiracı çıkışı ve düzeltme', ik: 'cikis', l: [
     ['Kiracı çıkınca ne yapmalıyım?', 'Daire → “Kiracı çıktı”. Kalan kira, aidat, kömür ve depozito görünür. Ay ortasında çıktıysa “Gün hesabı”na dokunun. Yanlış kaydettiyseniz Eski kiracılar bölümündeki “Çıkışı geri al” kiracıyı geri getirir.', ''],
+    ['Aidatı yanlış tutarla işaretlemişim, nasıl düzeltirim?', 'Ayarlar → Aidat’ta doğru tutarı ve başladığı ayı seçip kaydedin. O tarihten beri ödenmiş aylar listelenir; işaretlediklerinizin ödemesi yeni tutara tamamlanır.', 'ayar:aidat'],
     ['Aidat arttı, eski aylar değişir mi?', 'Hayır. Ayarlar → Aidat’ta yeni tutarın başladığı ayı seçin; önceki aylar eski tutarla kalır.', 'ayar:aidat'],
     ['Kira artışını yanlış girdim.', 'Daire sayfasında Kira artışları bölümündeki “Son artışı geri al”a dokunun.', ''],
     ['Kayıtlarda yanlışlık var mı, nasıl bakarım?', 'Ayarlar → “Kayıtları kontrol et”. Çift ve fazla ödemeleri, arada açık kalan ayları listeler. Siz dokunmadan hiçbir şey değişmez.', 'kontrol']
